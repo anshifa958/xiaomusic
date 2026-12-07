@@ -9,7 +9,7 @@ XiaoMusic 提供在线平台页面：访问 `/platforms`，分别扫码登录 QQ
 | QQ 音乐 | [yakult-green-tea/qq-music-api](https://github.com/yakult-green-tea/qq-music-api) | npm `@yakult-green-tea/qq-music-api@3.3.9`，端口 3200 |
 | 网易云音乐 | [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) | `v4.42.0`，端口 3000 |
 
-网易云已从旧的 Binaryify Docker 镜像切换到持续维护的 API Enhanced 项目。该项目基于原版网易云 API 发展，Node.js 要求 22 或更高版本；当前 Dockerfile 从上游 GitHub 的 `v4.42.0` 标签构建。上游是社区维护的非官方接口，并非网易官方服务。
+网易云服务统一使用 [NeteaseCloudMusicApiEnhanced/api-enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) 上游项目，当前固定构建 `v4.42.0`。运行环境要求 Node.js 22 或更高版本，推荐使用 pnpm。该项目由社区维护，是非官方接口，并非网易官方服务。
 
 ## 一键启动（Docker Compose）
 
