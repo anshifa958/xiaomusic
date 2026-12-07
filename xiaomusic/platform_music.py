@@ -176,9 +176,10 @@ class PlatformMusicService:
             status = payload.get("code", self._data(payload).get("code"))
             if status == 803:
                 data = self._data(payload)
-                if data.get("cookie"):
+                cookie = payload.get("cookie") or data.get("cookie")
+                if cookie:
                     auth = self._load_auth(provider)
-                    auth["cookie"] = data["cookie"]
+                    auth["cookie"] = cookie
                     self._save_auth(provider, auth)
         else:
             payload = await self._request(provider, "/login/qr/check", {"key": key})
@@ -204,11 +205,16 @@ class PlatformMusicService:
     async def login_status(self, provider):
         try:
             if provider == "qq":
-                payload = await self._request(provider, "/login/status", method="POST", body={"cookie": self._load_auth(provider).get("cookie", "")})
+                payload = await self._request(provider, "/login/status")
                 data = self._data(payload)
                 logged_in = bool(data.get("loggedIn", data.get("logged_in", data.get("uin"))))
             else:
-                payload = await self._request(provider, "/login/status")
+                payload = await self._request(
+                    provider,
+                    "/login/status",
+                    method="POST",
+                    body={"cookie": self._load_auth(provider).get("cookie", "")},
+                )
                 data = self._data(payload)
                 logged_in = bool(data.get("account") or data.get("profile") or data.get("loggedIn"))
             return {"success": True, "provider": provider, "logged_in": logged_in}
@@ -216,7 +222,17 @@ class PlatformMusicService:
             return {"success": True, "provider": provider, "logged_in": False, "message": str(exc)}
 
     async def logout(self, provider):
-        await self._request(provider, "/logout", method="POST", body={"cookie": self._load_auth(provider).get("cookie", "")} if provider == "netease" else None)
+        if provider == "qq":
+            await self._request(provider, "/logout")
+        elif provider == "netease":
+            await self._request(
+                provider,
+                "/logout",
+                method="POST",
+                body={"cookie": self._load_auth(provider).get("cookie", "")},
+            )
+        else:
+            raise ValueError("不支持的音乐平台")
         path = self._auth_file(provider)
         if path.exists():
             path.unlink()
