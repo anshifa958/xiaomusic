@@ -107,6 +107,29 @@ class PlatformMusicService:
         return payload.get("data", payload) if isinstance(payload, dict) else {}
 
     @staticmethod
+    def _extract_play_url(value):
+        """Extract a plain HTTP(S) URL from known upstream response shapes."""
+        if isinstance(value, str):
+            return value if value.startswith(("http://", "https://")) else None
+        if isinstance(value, list):
+            for item in value:
+                found = PlatformMusicService._extract_play_url(item)
+                if found:
+                    return found
+            return None
+        if isinstance(value, dict):
+            for key in ("url", "playUrl", "play_url", "songUrl", "song_url"):
+                if key in value:
+                    found = PlatformMusicService._extract_play_url(value[key])
+                    if found:
+                        return found
+            for item in value.values():
+                found = PlatformMusicService._extract_play_url(item)
+                if found:
+                    return found
+        return None
+
+    @staticmethod
     def _format_artists(value):
         if isinstance(value, str):
             return value
@@ -316,11 +339,7 @@ class PlatformMusicService:
                 provider, f"/getMusicPlay/{song_id}", {"quality": "best"}
             )
             data = self._data(payload)
-            url = data.get("url") or data.get("playUrl")
-            if isinstance(url, list):
-                url = next((item.get("url") for item in url if isinstance(item, dict) and item.get("url")), None)
-            if isinstance(url, dict):
-                url = url.get("url")
+            url = self._extract_play_url(data)
         elif provider == "netease":
             payload = await self._request(
                 provider, "/song/url", {"id": song_id, "br": 999000}
@@ -332,7 +351,7 @@ class PlatformMusicService:
                 rows = data.get("data", [])
             else:
                 rows = []
-            url = rows[0].get("url") if rows and isinstance(rows[0], dict) else None
+            url = self._extract_play_url(rows)
         else:
             raise ValueError("不支持的音乐平台")
         if not url:
