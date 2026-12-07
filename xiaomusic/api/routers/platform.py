@@ -1,6 +1,7 @@
 """QQ Music and NetEase Cloud Music routes."""
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
+from pathlib import Path
 
 from xiaomusic.api.dependencies import verification, xiaomusic
 from xiaomusic.platform_music import platform_music_service
@@ -14,7 +15,8 @@ def _raise_api_error(exc):
 
 @router.get("/platforms")
 async def platform_page():
-    return FileResponse("xiaomusic/static/platforms.html")
+    page = Path(__file__).resolve().parents[2] / "static" / "platforms.html"
+    return FileResponse(page)
 
 
 @router.get("/api/platform/{provider}/status")
