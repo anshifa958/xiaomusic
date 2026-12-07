@@ -56,6 +56,15 @@ router = APIRouter()
 # 下载任务状态管理
 download_tasks = {}  # {task_id: {"total": 总数, "completed": 已完成数, "status": "pending|downloading|paused|stopped|completed|failed", "current_song": "当前歌曲名", "process": 进程对象}}
 
+def _require_download_enabled():
+    """Reject local download and upload workflows when disabled."""
+    if config.disable_download:
+        raise HTTPException(
+            status_code=403,
+            detail="本版本已禁用本地下载/上传功能，请使用在线音乐平台播放",
+        )
+
+
 
 async def monitor_download_progress(task_id: str, dirname: str):
     """后台监控下载进度，通过统计mp3文件数量来更新
@@ -270,6 +279,7 @@ async def cleantempdir(Verifcation=Depends(verification)):
 
 @router.post("/downloadjson")
 async def downloadjson(data: UrlInfo, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """下载 JSON"""
     log.info(data)
     url = data.url
@@ -288,6 +298,7 @@ async def downloadjson(data: UrlInfo, Verifcation=Depends(verification)):
 
 @router.post("/downloadplaylist")
 async def downloadplaylist(data: DownloadPlayList, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """下载歌单"""
     task_id = str(uuid.uuid4())
     try:
@@ -457,6 +468,7 @@ async def downloadplaylist(data: DownloadPlayList, Verifcation=Depends(verificat
 
 @router.post("/downloadonemusic")
 async def downloadonemusic(data: DownloadOneMusic, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """下载单首歌曲
 
     Args:
@@ -600,6 +612,7 @@ async def downloadonemusic(data: DownloadOneMusic, Verifcation=Depends(verificat
 
 @router.get("/download_progress")
 async def get_download_progress(task_id: str = ""):
+    _require_download_enabled()
     """获取下载任务进度
 
     Args:
@@ -654,6 +667,7 @@ async def get_download_progress(task_id: str = ""):
 
 @router.post("/clear_completed_tasks")
 async def clear_completed_tasks(Verifcation=Depends(verification)):
+    _require_download_enabled()
     """清理已完成的下载任务记录"""
     cleared_count = 0
     current_time = asyncio.get_event_loop().time()
@@ -672,6 +686,7 @@ async def clear_completed_tasks(Verifcation=Depends(verification)):
 
 @router.post("/pause_download")
 async def pause_download(task_id: str, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """暂停下载任务
 
     Args:
@@ -712,6 +727,7 @@ async def pause_download(task_id: str, Verifcation=Depends(verification)):
 
 @router.post("/resume_download")
 async def resume_download(task_id: str, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """继续下载任务
 
     Args:
@@ -750,6 +766,7 @@ async def resume_download(task_id: str, Verifcation=Depends(verification)):
 
 @router.post("/stop_download")
 async def stop_download(task_id: str, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """停止下载任务
 
     Args:
@@ -787,6 +804,7 @@ async def stop_download(task_id: str, Verifcation=Depends(verification)):
 
 @router.post("/delete_download_task")
 async def delete_download_task(task_id: str, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """删除下载任务记录（仅针对已停止/完成/失败的任务）
 
     Args:
@@ -818,6 +836,7 @@ async def delete_download_task(task_id: str, Verifcation=Depends(verification)):
 
 @router.post("/restart_download")
 async def restart_download(task_id: str, Verifcation=Depends(verification)):
+    _require_download_enabled()
     """重新开始下载任务（仅针对已停止的任务）
 
     Args:
@@ -870,6 +889,7 @@ async def restart_download(task_id: str, Verifcation=Depends(verification)):
 
 @router.post("/uploadytdlpcookie")
 async def upload_yt_dlp_cookie(file: UploadFile = File(...)):
+    _require_download_enabled()
     """上传 yt-dlp cookies"""
     with open(config.yt_dlp_cookies_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
@@ -882,6 +902,7 @@ async def upload_yt_dlp_cookie(file: UploadFile = File(...)):
 
 @router.post("/uploadmusic")
 async def upload_music(playlist: str = Form(...), file: UploadFile = File(...)):
+    _require_download_enabled()
     """上传音乐文件到当前播放列表对应的目录"""
     try:
         # 选择目标目录：优先尝试由播放列表中已有歌曲推断目录
