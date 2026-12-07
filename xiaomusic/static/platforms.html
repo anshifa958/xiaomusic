@@ -55,7 +55,9 @@ async function api(url, options={}) {
 async function refreshStatus(provider) {
   try {
     const data = await api('/api/platform/'+provider+'/status');
-    document.getElementById(provider+'-status').textContent = data.logged_in ? '已登录' : '未登录';
+    document.getElementById(provider+'-status').textContent = data.service_available === false
+      ? 'API 服务连接失败：' + (data.message || '请检查服务地址')
+      : (data.logged_in ? '已登录' : '未登录');
   } catch(e) { document.getElementById(provider+'-status').textContent = '连接失败：'+e.message; }
 }
 async function startQr(provider) {
