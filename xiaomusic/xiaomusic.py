@@ -686,6 +686,11 @@ class XiaoMusic:
 
     # 口令:下一首
     async def play_next(self, did="", **kwargs):
+        if did in self._platform_queues:
+            task = self._platform_queue_tasks.pop(did, None)
+            if task:
+                task.cancel()
+            return await self._platform_play_queue_item(did)
         return await self.device_manager.devices[did].play_next()
 
     # 口令:上一首
@@ -694,6 +699,7 @@ class XiaoMusic:
 
     # 口令:停止
     async def stop(self, did="", arg1="", **kwargs):
+        self.cancel_platform_queue(did)
         return await self.device_manager.devices[did].stop(arg1=arg1)
 
     # 口令:分钟后关机
