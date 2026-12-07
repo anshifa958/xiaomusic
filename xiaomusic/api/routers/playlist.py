@@ -3,6 +3,7 @@
 from fastapi import (
     APIRouter,
     Depends,
+    HTTPException,
 )
 
 from xiaomusic.api.dependencies import (
@@ -31,15 +32,7 @@ async def curplaylist(did: str = ""):
 @router.post("/playmusiclist")
 async def playmusiclist(data: DidPlayMusicList):
     """播放音乐列表"""
-    did = data.did
-    listname = data.listname
-    musicname = data.musicname
-    if not xiaomusic.did_exist(did):
-        return {"ret": "Did not exist"}
-
-    log.info(f"playmusiclist {did} listname:{listname} musicname:{musicname}")
-    await xiaomusic.do_play_music_list(did, listname, musicname)
-    return {"ret": "OK"}
+    raise HTTPException(status_code=403, detail="本版本已禁用本地曲库歌单播放，请使用在线音乐平台歌单")
 
 
 @router.post("/playlistadd")
