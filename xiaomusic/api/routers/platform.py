@@ -66,6 +66,36 @@ async def platform_search(
         _raise_api_error(exc)
 
 
+@router.get("/api/platform/{provider}/playlists")
+async def platform_playlists(provider: str):
+    try:
+        return await platform_music_service.list_playlists(provider)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.get("/api/platform/{provider}/playlist/{playlist_id}")
+async def platform_playlist_detail(provider: str, playlist_id: str):
+    try:
+        return await platform_music_service.playlist_detail(provider, playlist_id)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.post("/api/platform/playlist/play")
+async def platform_playlist_play(data: dict):
+    provider = data.get("provider", "")
+    playlist_id = str(data.get("playlist_id", ""))
+    playlist_name = str(data.get("playlist_name", ""))
+    did = data.get("did", "")
+    if not did or not xiaomusic.did_exist(did):
+        raise HTTPException(status_code=400, detail="请选择有效的小爱音箱")
+    try:
+        return await xiaomusic.platform_playlist_play(did, provider, playlist_id, playlist_name)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
 @router.post("/api/platform/play")
 async def platform_play(data: dict):
     provider = data.get("provider", "")
