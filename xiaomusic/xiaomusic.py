@@ -308,7 +308,8 @@ class XiaoMusic:
 
     # 播放一个 url
     async def play_url(self, did="", arg1="", **kwargs):
-        self.cancel_platform_queue(did)
+        if not kwargs.get("_keep_platform_queue"):
+            self.cancel_platform_queue(did)
         self.log.info(f"手动推送链接：{arg1}")
         url = arg1
         return await self.device_manager.devices[did].group_player_play(url)
@@ -460,7 +461,7 @@ class XiaoMusic:
             queue["index"] += 1
             try:
                 url = await platform_music_service.get_play_url(queue["provider"], song["id"])
-                await self.play_url(did=did, arg1=url)
+                await self.play_url(did=did, arg1=url, _keep_platform_queue=True)
                 duration = float(song.get("duration") or 0)
                 if duration > 1000:
                     duration /= 1000
