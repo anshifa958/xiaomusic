@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在线音乐平台 - XiaoMusic</title>
+<style>
+:root{color-scheme:light dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{max-width:960px;margin:24px auto;padding:0 16px}
+h1{font-size:24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{border:1px solid #8886;border-radius:12px;padding:16px}
+button,input,select{font:inherit;padding:9px;border-radius:8px;border:1px solid #8888}
+button{cursor:pointer}.qr{display:block;width:220px;height:220px;object-fit:contain;margin:12px auto}
+.status{min-height:24px;color:inherit;opacity:.8}.search{display:flex;gap:8px;margin:20px 0}.search input{flex:1}
+.song{display:flex;align-items:center;gap:12px;border-top:1px solid #8885;padding:10px 0}
+.song img{width:48px;height:48px;object-fit:cover;border-radius:6px}.song div{flex:1;min-width:0}
+small{opacity:.7}.muted{opacity:.7}
+</style>
+</head>
+<body>
+<h1>XiaoMusic 在线音乐平台</h1>
+<p class="muted">扫码登录后搜索并在线播放。此页面不会下载歌曲或建立本地曲库。</p>
+<div class="grid">
+  <section class="card" data-provider="qq">
+    <h2>QQ 音乐</h2>
+    <p class="status" id="qq-status">正在检查登录状态…</p>
+    <button onclick="startQr('qq')">QQ 音乐扫码登录</button>
+    <button onclick="logout('qq')">退出登录</button>
+    <img class="qr" id="qq-qr" alt="QQ 音乐登录二维码" hidden>
+    <p class="status" id="qq-qr-status"></p>
+  </section>
+  <section class="card" data-provider="netease">
+    <h2>网易云音乐</h2>
+    <p class="status" id="netease-status">正在检查登录状态…</p>
+    <button onclick="startQr('netease')">网易云音乐扫码登录</button>
+    <button onclick="logout('netease')">退出登录</button>
+    <img class="qr" id="netease-qr" alt="网易云音乐登录二维码" hidden>
+    <p class="status" id="netease-qr-status"></p>
+  </section>
+</div>
+<div class="search">
+  <select id="provider"><option value="qq">QQ 音乐</option><option value="netease">网易云音乐</option></select>
+  <input id="keyword" placeholder="输入歌曲名或歌手名" onkeydown="if(event.key==='Enter')searchSongs()">
+  <button onclick="searchSongs()">搜索</button>
+</div>
+<label>播放到设备：</label> <select id="device"></select>
+<div id="results"></div>
+<script>
+async function api(url, options={}) {
+  const response = await fetch(url, {headers:{"Content-Type":"application/json"}, ...options});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || data.error || "请求失败");
+  return data;
+}
+async function refreshStatus(provider) {
+  try {
+    const data = await api('/api/platform/'+provider+'/status');
+    document.getElementById(provider+'-status').textContent = data.logged_in ? '已登录' : '未登录';
+  } catch(e) { document.getElementById(provider+'-status').textContent = '连接失败：'+e.message; }
+}
+async function startQr(provider) {
+  const img=document.getElementById(provider+'-qr'), status=document.getElementById(provider+'-qr-status');
+  status.textContent='正在生成二维码…'; img.hidden=true;
+  try {
+    const data=await api('/api/platform/'+provider+'/qr',{method:'POST'});
+    img.src=data.qr_image; img.hidden=false; status.textContent='请使用对应平台 App 扫码';
+    const key=encodeURIComponent(data.key);
+    const timer=setInterval(async()=>{
+      try {
+        const state=await api('/api/platform/'+provider+'/qr/check?key='+key);
+        status.textContent=state.message;
+        if(state.code===803){clearInterval(timer);img.hidden=true;await refreshStatus(provider);}
+        if(state.code===800){clearInterval(timer);img.hidden=true;}
+      } catch(e){status.textContent='检查扫码状态失败：'+e.message;clearInterval(timer);}
+    },2500);
+  } catch(e) {status.textContent='生成二维码失败：'+e.message;}
+}
+async function logout(provider) {
+  try { await api('/api/platform/'+provider+'/logout',{method:'POST'}); await refreshStatus(provider); }
+  catch(e) { alert(e.message); }
+}
+async function searchSongs() {
+  const provider=document.getElementById('provider').value;
+  const keyword=document.getElementById('keyword').value.trim();
+  const root=document.getElementById('results');
+  if(!keyword)return;
+  root.textContent='搜索中…';
+  try {
+    const data=await api('/api/platform/'+provider+'/search?keyword='+encodeURIComponent(keyword));
+    root.innerHTML='';
+    for(const song of data.data||[]) {
+      const row=document.createElement('div');row.className='song';
+      if(song.cover){const img=document.createElement('img');img.src=song.cover;img.alt='';row.appendChild(img);}
+      const info=document.createElement('div');
+      const title=document.createElement('strong');title.textContent=song.title||'未知歌曲';
+      const artist=document.createElement('small');artist.textContent=(song.artist||'未知歌手')+' · '+(song.album||'');
+      info.append(title,document.createElement('br'),artist);row.appendChild(info);
+      const play=document.createElement('button');play.textContent='播放到小爱';
+      play.onclick=()=>playSong(provider,song.id);row.appendChild(play);root.appendChild(row);
+    }
+    if(!data.data?.length)root.textContent='没有找到歌曲';
+  } catch(e) {root.textContent='搜索失败：'+e.message;}
+}
+async function playSong(provider,songId) {
+  const did=document.getElementById('device').value;
+  try { await api('/api/platform/play',{method:'POST',body:JSON.stringify({provider,song_id:songId,did})}); }
+  catch(e) { alert('播放失败：'+e.message); }
+}
+async function loadDevices() {
+  try {
+    const data=await api('/getsetting?need_device_list=true');
+    const list=data.device_list||[];
+    const select=document.getElementById('device');select.innerHTML='';
+    for(const device of list){const option=document.createElement('option');option.value=device.did;option.textContent=device.name||device.did;select.appendChild(option);}
+  } catch(e) {document.getElementById('device').innerHTML='<option value="">无法读取设备</option>';}
+}
+['qq','netease'].forEach(refreshStatus);loadDevices();
+</script>
+</body>
+</html>
