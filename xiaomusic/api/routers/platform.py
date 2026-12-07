@@ -1,5 +1,5 @@
 """QQ Music and NetEase Cloud Music routes."""
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pathlib import Path
 
@@ -65,7 +65,7 @@ async def platform_search(
 
 
 @router.post("/api/platform/play")
-async def platform_play(data: dict = Body(...)):
+async def platform_play(data: dict):
     provider = data.get("provider", "")
     song_id = data.get("song_id", "")
     did = data.get("did", "")
