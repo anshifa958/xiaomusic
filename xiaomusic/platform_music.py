@@ -424,4 +424,86 @@ class PlatformMusicService:
         return url
 
 
+    @staticmethod
+    def _playlist_items(payload, provider):
+        data = PlatformMusicService._data(payload)
+        if isinstance(data, dict):
+            for key in ("list", "vlist", "playlists", "playlist", "items"):
+                if isinstance(data.get(key), list):
+                    return data[key]
+            if provider == "netease":
+                result = data.get("playlist") or data.get("data")
+                if isinstance(result, list):
+                    return result
+        if isinstance(data, list):
+            return data
+        return []
+
+    @staticmethod
+    def _normalize_playlist(item, provider):
+        if not isinstance(item, dict):
+            return None
+        if provider == "qq":
+            pid = item.get("tid") or item.get("id") or item.get("dirid")
+            name = item.get("title") or item.get("name") or item.get("dissname")
+            cover = item.get("cover") or item.get("imgurl") or item.get("picurl")
+            count = item.get("song_count") or item.get("songnum") or item.get("songNum") or 0
+        else:
+            pid = item.get("id") or item.get("playlistId")
+            name = item.get("name") or item.get("title")
+            cover = item.get("coverImgUrl") or item.get("cover") or ""
+            count = item.get("trackCount") or item.get("songCount") or 0
+        if pid is None or not name:
+            return None
+        return {"id": str(pid), "name": str(name), "cover": cover or "", "count": count, "provider": provider}
+
+    async def list_playlists(self, provider):
+        if provider == "qq":
+            payload = await self._request(provider, "/user/playlist")
+        elif provider == "netease":
+            status = await self._request(provider, "/login/status")
+            account = self._data(status).get("account") or {}
+            uid = account.get("id") or account.get("userId")
+            if not uid:
+                raise RuntimeError("网易云账号未登录或未返回用户 ID")
+            payload = await self._request(provider, "/user/playlist", {"uid": uid, "limit": 1000})
+        else:
+            raise ValueError("不支持的音乐平台")
+        items = self._playlist_items(payload, provider)
+        playlists = [self._normalize_playlist(item, provider) for item in items]
+        return {"success": True, "provider": provider, "data": [p for p in playlists if p]}
+
+    async def playlist_detail(self, provider, playlist_id):
+        if not playlist_id:
+            raise ValueError("缺少歌单 ID")
+        if provider == "qq":
+            payload = await self._request(provider, "/user/playlist-detail", {"tid": playlist_id})
+            data = self._data(payload)
+            if isinstance(data, dict):
+                raw = data.get("songlist") or data.get("songList") or data.get("list") or data.get("songs") or []
+            else:
+                raw = data if isinstance(data, list) else []
+            songs = []
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                song_id = item.get("songmid") or item.get("mid") or item.get("id")
+                if song_id:
+                    songs.append({"id": str(song_id), "title": item.get("name") or item.get("title") or "", "artist": self._format_artists(item.get("singer") or item.get("singerName") or item.get("artist") or ""), "cover": item.get("cover") or "", "duration": item.get("interval") or item.get("duration") or 0, "provider": provider})
+        elif provider == "netease":
+            payload = await self._request(provider, "/playlist/detail", {"id": playlist_id})
+            data = self._data(payload)
+            playlist = data.get("playlist", data) if isinstance(data, dict) else {}
+            raw = playlist.get("tracks", []) if isinstance(playlist, dict) else []
+            songs = []
+            for item in raw:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                album = item.get("al") or {}
+                songs.append({"id": str(item["id"]), "title": item.get("name", ""), "artist": self._format_artists(item.get("ar") or []), "cover": album.get("picUrl", "") if isinstance(album, dict) else "", "duration": item.get("dt", 0), "provider": provider})
+        else:
+            raise ValueError("不支持的音乐平台")
+        return {"success": True, "provider": provider, "playlist_id": str(playlist_id), "data": songs}
+
+
 platform_music_service = PlatformMusicService()
