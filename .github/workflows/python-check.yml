@@ -1,0 +1,22 @@
+name: Python syntax check
+
+on:
+  push:
+    branches:
+      - feature/qq-netease-streaming
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python modules
+        run: python -m compileall -q xiaomusic
+      - name: Validate JSON config
+        run: python -m json.tool config-example.json > /dev/null
