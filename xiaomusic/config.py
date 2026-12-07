@@ -126,7 +126,7 @@ class Config:
     music_list_json: str = os.getenv("XIAOMUSIC_MUSIC_LIST_JSON", "")
     custom_play_list_json: str = os.getenv("XIAOMUSIC_CUSTOM_PLAY_LIST_JSON", "")
     disable_download: bool = (
-        os.getenv("XIAOMUSIC_DISABLE_DOWNLOAD", "false").lower() == "true"
+        os.getenv("XIAOMUSIC_DISABLE_DOWNLOAD", "true").lower() == "true"
     )
     key_word_dict: dict[str, str] = field(default_factory=default_key_word_dict)
     key_match_order: list[str] = field(default_factory=default_key_match_order)
