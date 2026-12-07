@@ -695,6 +695,13 @@ class XiaoMusic:
 
     # 口令:上一首
     async def play_prev(self, did="", **kwargs):
+        queue = self._platform_queues.get(did)
+        if queue:
+            task = self._platform_queue_tasks.pop(did, None)
+            if task:
+                task.cancel()
+            queue["index"] = max(0, queue["index"] - 2)
+            return await self._platform_play_queue_item(did)
         return await self.device_manager.devices[did].play_prev()
 
     # 口令:停止
