@@ -84,6 +84,35 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "https://audio.example/ncm.mp3")
 
+    async def test_netease_prefers_enhanced_v1_play_url(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "data": [{"id": 123, "url": "https://audio.example/exhigh.flac"}],
+            }
+        )
+
+        result = await service.get_play_url("netease", "123")
+
+        self.assertEqual(result, "https://audio.example/exhigh.flac")
+        service._request.assert_awaited_once_with(
+            "netease", "/song/url/v1", {"id": "123", "level": "exhigh"}
+        )
+
+    async def test_netease_falls_back_when_v1_has_no_url(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                {"code": 200, "data": [{"id": 123, "url": None}]},
+                {"code": 200, "data": [{"id": 123, "url": "https://audio.example/fallback.mp3"}]},
+            ]
+        )
+
+        result = await service.get_play_url("netease", "123")
+
+        self.assertEqual(result, "https://audio.example/fallback.mp3")
+        self.assertEqual(service._request.await_count, 2)
     def test_artist_normalization(self):
         self.assertEqual(
             PlatformMusicService._format_artists(
