@@ -19,6 +19,7 @@ from xiaomusic.api.dependencies import (
     xiaomusic,
 )
 from xiaomusic.api.models import (
+    DidPlayMusic,
     MusicInfoObj,
     MusicInfosQuery,
     MusicItem,
