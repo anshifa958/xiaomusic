@@ -1,6 +1,6 @@
 services:
   xiaomusic:
-    image: ghcr.io/anshifa958/xiaomusic:feature-qq-netease-streaming
+    image: ghcr.io/anshifa958/xiaomusic:latest
     container_name: xiaomusic
     restart: unless-stopped
     ports:
