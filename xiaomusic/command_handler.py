@@ -34,6 +34,23 @@ class CommandHandler:
         self.xiaomusic = xiaomusic_instance
         self.last_cmd = ""
 
+    @staticmethod
+    def extract_platform_voice_play_keyword(query):
+        """Extract a song query from a natural voice-play request."""
+        text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
+        match = re.match(
+            r"^(?:请)?(?:播放|放一下|放一首|放首|来一首|我想听|我要听)\s*(.+?)\s*[。！!？?，,]*$",
+            text,
+        )
+        if not match:
+            return None
+        keyword = match.group(1).strip()
+        if not keyword or keyword.startswith(
+            ("列表", "歌单", "歌手", "下一首", "上一首", "第")
+        ):
+            return None
+        return keyword
+
     async def do_check_cmd(self, did="", query="", ctrl_panel=True, **kwargs):
         """检查并执行命令
         这是命令处理的入口方法，负责：
@@ -55,8 +72,17 @@ class CommandHandler:
 
         try:
             device = self.xiaomusic.device_manager.devices[did]
-            # 匹配命令
-            opvalue, oparg = self.match_cmd(device, query, ctrl_panel)
+            # 自然语音点歌优先走 QQ 音乐，无法播放时回退网易云。
+            # 控制面板命令仍保持原有行为。
+            voice_song = (
+                self.extract_platform_voice_play_keyword(query)
+                if not ctrl_panel
+                else None
+            )
+            if voice_song:
+                opvalue, oparg = "platform_voice_play", voice_song
+            else:
+                opvalue, oparg = self.match_cmd(device, query, ctrl_panel)
             if not opvalue:
                 # 未匹配到命令，等待后检查是否需要重播
                 await asyncio.sleep(1)
