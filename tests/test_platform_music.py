@@ -105,7 +105,10 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         service._request = AsyncMock(
             side_effect=[
                 {"code": 200, "data": [{"id": 123, "url": None}]},
-                {"code": 200, "data": [{"id": 123, "url": "https://audio.example/fallback.mp3"}]},
+                {
+                    "code": 200,
+                    "data": [{"id": 123, "url": "https://audio.example/fallback.mp3"}],
+                },
             ]
         )
 
