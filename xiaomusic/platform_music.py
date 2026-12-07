@@ -204,7 +204,7 @@ class PlatformMusicService:
     async def login_status(self, provider):
         try:
             if provider == "qq":
-                payload = await self._request(provider, "/login/status")
+                payload = await self._request(provider, "/login/status", method="POST", body={"cookie": self._load_auth(provider).get("cookie", "")})
                 data = self._data(payload)
                 logged_in = bool(data.get("loggedIn", data.get("logged_in", data.get("uin"))))
             else:
@@ -216,7 +216,7 @@ class PlatformMusicService:
             return {"success": True, "provider": provider, "logged_in": False, "message": str(exc)}
 
     async def logout(self, provider):
-        await self._request(provider, "/logout")
+        await self._request(provider, "/logout", method="POST", body={"cookie": self._load_auth(provider).get("cookie", "")} if provider == "netease" else None)
         path = self._auth_file(provider)
         if path.exists():
             path.unlink()
