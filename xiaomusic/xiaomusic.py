@@ -435,6 +435,53 @@ class XiaoMusic:
         """委托给 online_music_service"""
         return await self.online_music_service.add_singer_song(list_name, name)
 
+    # 自然语音点歌：QQ 音乐优先，失败时回退网易云音乐
+    async def platform_voice_play(self, did="", arg1="", **kwargs):
+        keyword = str(arg1 or "").strip()
+        if not keyword:
+            return await self.handle_fatal_error(did, "没有听清歌曲名称，请再说一次。")
+
+        for provider in ("qq", "netease"):
+            try:
+                result = await platform_music_service.search(
+                    provider, keyword, page=1, limit=10
+                )
+                songs = result.get("data", []) if isinstance(result, dict) else []
+                if not songs:
+                    self.log.info("%s 未搜索到歌曲：%s", provider, keyword)
+                    continue
+
+                # 尝试前几条匹配结果，避免第一条无版权/无播放地址时直接失败。
+                for song in songs[:5]:
+                    song_id = str(song.get("id", "")).strip()
+                    if not song_id:
+                        continue
+                    try:
+                        play_url = await platform_music_service.get_play_url(
+                            provider, song_id
+                        )
+                        await self.play_url(did=did, arg1=play_url)
+                        self.log.info(
+                            "语音点歌成功 provider=%s title=%s artist=%s",
+                            provider,
+                            song.get("title", ""),
+                            song.get("artist", ""),
+                        )
+                        return {"success": True, "provider": provider, "song": song}
+                    except Exception as exc:
+                        self.log.info(
+                            "%s 歌曲不可播放，尝试下一条：%s (%s)",
+                            provider,
+                            song.get("title", keyword),
+                            exc,
+                        )
+            except Exception as exc:
+                self.log.warning("%s 语音点歌失败：%s", provider, exc)
+
+        return await self.handle_fatal_error(
+            did, f"QQ 音乐和网易云音乐都没有找到可播放的《{keyword}》。"
+        )
+
     # 在线搜索搜索最符合的一首歌并播放
     async def search_top_one_play(self, did, search_key, name):
         """委托给 online_music_service"""
