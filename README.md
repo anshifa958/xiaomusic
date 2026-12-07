@@ -323,6 +323,10 @@ docker build -t xiaomusic .
 > [!TIP]
 > 提交代码前请确保运行 `pdm lintfmt` 检查代码规范
 
+## 🎧 QQ 音乐与网易云音乐在线播放
+
+已集成 QQ 音乐和网易云音乐扫码登录、歌曲搜索及在线播放。Docker Compose 可一并启动主程序和两个 API 服务。上游仓库来源、版本及启动说明见[在线音乐平台文档](docs/online-platforms.md)。
+
 ## 📚 相关资源
 
 ### 👉 更多教程
