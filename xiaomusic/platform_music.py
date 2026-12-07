@@ -390,8 +390,10 @@ class PlatformMusicService:
             data = self._data(payload)
             url = self._extract_play_url(data)
         elif provider == "netease":
+            # Prefer the maintained API Enhanced endpoint and its named quality levels.
+            # Do not enable "unblock": playback must respect account and rights restrictions.
             payload = await self._request(
-                provider, "/song/url", {"id": song_id, "br": 999000}
+                provider, "/song/url/v1", {"id": song_id, "level": "exhigh"}
             )
             data = self._data(payload)
             if isinstance(data, list):
@@ -401,6 +403,20 @@ class PlatformMusicService:
             else:
                 rows = []
             url = self._extract_play_url(rows)
+
+            # Fall back to the compatible legacy endpoint if v1 has no playable URL.
+            if not url:
+                payload = await self._request(
+                    provider, "/song/url", {"id": song_id, "br": 320000}
+                )
+                data = self._data(payload)
+                if isinstance(data, list):
+                    rows = data
+                elif isinstance(data, dict):
+                    rows = data.get("data", [])
+                else:
+                    rows = []
+                url = self._extract_play_url(rows)
         else:
             raise ValueError("不支持的音乐平台")
         if not url:
