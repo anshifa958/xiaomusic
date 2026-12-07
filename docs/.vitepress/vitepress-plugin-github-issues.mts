@@ -40,7 +40,7 @@ async function fetchAllIssues(repo: string, token: string): Promise<any[]> {
       console.error(`[Issue 获取失败] page ${page}, 重试 ${attempt}/${maxRetries}`);
       if (attempt >= maxRetries) {
         console.error(`❌ 终止获取 Issue，已获取数量：${allIssues.length}`);
-        break;
+        throw new Error(`GitHub Issues API 请求失败（page ${page}），保留现有文档，不更新 Issues 页面`);
       }
       await new Promise(r => setTimeout(r, 3000 * attempt));
     }
@@ -128,6 +128,13 @@ export default function GitHubIssuesPlugin(options: GitHubIssuesPluginOptions): 
       console.log('🚀 开始从 GitHub Issues 生成文档...');
 
       try {
+        if (!token) {
+          console.warn('⚠️ 未配置 GitHub Token，跳过 Issues 文档更新并保留现有文件');
+          return;
+        }
+
+        // 只有完整获取成功后才清理并重建目录；API 失败会进入外层 catch，
+        // 保留仓库中已有的 Markdown，避免 VitePress 缺少 issues 页面。
         const issues = await fetchAllIssues(repo, token);
         console.log(`✅ 成功获取 Issue 数量：${issues.length}`);
 
