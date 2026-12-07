@@ -1,7 +1,9 @@
 """QQ Music and NetEase Cloud Music routes."""
+
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from pathlib import Path
 
 from xiaomusic.api.dependencies import verification, xiaomusic
 from xiaomusic.platform_music import platform_music_service

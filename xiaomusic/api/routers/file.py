@@ -56,13 +56,13 @@ router = APIRouter()
 # 下载任务状态管理
 download_tasks = {}  # {task_id: {"total": 总数, "completed": 已完成数, "status": "pending|downloading|paused|stopped|completed|failed", "current_song": "当前歌曲名", "process": 进程对象}}
 
+
 def _require_download_enabled():
     """Reject local download and upload workflows in online-only mode."""
     raise HTTPException(
         status_code=403,
         detail="本版本已禁用本地下载/上传功能，请使用在线音乐平台播放",
     )
-
 
 
 async def monitor_download_progress(task_id: str, dirname: str):

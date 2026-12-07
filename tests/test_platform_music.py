@@ -39,7 +39,10 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
                             "id": 123,
                             "name": "测试歌曲",
                             "ar": [{"name": "测试歌手"}],
-                            "al": {"name": "测试专辑", "picUrl": "https://img.example/1.jpg"},
+                            "al": {
+                                "name": "测试专辑",
+                                "picUrl": "https://img.example/1.jpg",
+                            },
                             "dt": 180000,
                         }
                     ],
@@ -59,9 +62,7 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
             return_value={
                 "code": 200,
                 "data": {
-                    "playUrl": {
-                        "001abc": {"url": "https://audio.example/qq.m4a"}
-                    }
+                    "playUrl": {"001abc": {"url": "https://audio.example/qq.m4a"}}
                 },
             }
         )
