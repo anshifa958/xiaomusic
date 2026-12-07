@@ -1,0 +1,22 @@
+services:
+  xiaomusic:
+    image: ghcr.io/anshifa958/xiaomusic:feature-qq-netease-streaming
+    container_name: xiaomusic
+    restart: unless-stopped
+    ports:
+      - "58090:8090"
+    environment:
+      TZ: Asia/Shanghai
+      XIAOMUSIC_QQ_API_URL: ${XIAOMUSIC_QQ_API_URL:-http://qq-music-api:3200}
+      XIAOMUSIC_NETEASE_API_URL: ${XIAOMUSIC_NETEASE_API_URL:-http://netease-api:3000}
+      XIAOMUSIC_CONF_PATH: /app/conf
+    volumes:
+      - ./conf:/app/conf
+      - ./music:/app/music
+    networks:
+      - music-net
+
+networks:
+  music-net:
+    name: music-net
+    external: true
