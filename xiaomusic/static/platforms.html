@@ -45,6 +45,12 @@ small{opacity:.7}.muted{opacity:.7}
 </div>
 <label>播放到设备：</label> <select id="device"></select>
 <div id="results"></div>
+<section class="card">
+  <h2>我的在线歌单</h2>
+  <p class="muted">登录后自动读取 QQ 音乐和网易云歌单；也可以手动刷新。</p>
+  <button onclick="refreshPlaylists()">刷新歌单</button>
+  <div id="playlists"></div>
+</section>
 <script>
 async function api(url, options={}) {
   const response = await fetch(url, {headers:{"Content-Type":"application/json"}, ...options});
@@ -71,7 +77,7 @@ async function startQr(provider) {
       try {
         const state=await api('/api/platform/'+provider+'/qr/check?key='+key);
         status.textContent=state.message;
-        if(state.code===803){clearInterval(timer);img.hidden=true;await refreshStatus(provider);}
+        if(state.code===803){clearInterval(timer);img.hidden=true;await refreshStatus(provider);await refreshPlaylists();}
         if(state.code===800){clearInterval(timer);img.hidden=true;}
       } catch(e){status.textContent='检查扫码状态失败：'+e.message;clearInterval(timer);}
     },2500);
@@ -116,7 +122,40 @@ async function loadDevices() {
     for(const device of list){const option=document.createElement('option');option.value=device.did;option.textContent=device.name||device.did;select.appendChild(option);}
   } catch(e) {document.getElementById('device').innerHTML='<option value="">无法读取设备</option>';}
 }
-['qq','netease'].forEach(refreshStatus);loadDevices();
+
+async function refreshPlaylists() {
+  const root=document.getElementById('playlists');
+  root.textContent='正在同步歌单…';
+  root.innerHTML='';
+  let total=0;
+  for(const provider of ['qq','netease']) {
+    const heading=document.createElement('h3');heading.textContent=provider==='qq'?'QQ 音乐':'网易云音乐';root.appendChild(heading);
+    try {
+      const result=await api('/api/platform/'+provider+'/playlists');
+      for(const playlist of result.data||[]) {
+        total++;
+        const row=document.createElement('div');row.className='song';
+        if(playlist.cover){const img=document.createElement('img');img.src=playlist.cover;img.alt='';row.appendChild(img);}
+        const info=document.createElement('div');
+        const title=document.createElement('strong');title.textContent=playlist.name;
+        const count=document.createElement('small');count.textContent=(playlist.count||'')+' 首 · '+(provider==='qq'?'QQ 音乐':'网易云音乐');
+        info.append(title,document.createElement('br'),count);row.appendChild(info);
+        const play=document.createElement('button');play.textContent='播放歌单';
+        play.onclick=()=>playPlaylist(provider,playlist);row.appendChild(play);root.appendChild(row);
+      }
+    } catch(e) {
+      const error=document.createElement('p');error.className='muted';error.textContent='同步失败：'+e.message;root.appendChild(error);
+    }
+  }
+  if(!total){const empty=document.createElement('p');empty.textContent='暂无歌单，请先完成平台扫码登录。';root.appendChild(empty);}
+}
+async function playPlaylist(provider,playlist) {
+  const did=document.getElementById('device').value;
+  try {
+    await api('/api/platform/playlist/play',{method:'POST',body:JSON.stringify({provider,playlist_id:playlist.id,playlist_name:playlist.name,did})});
+  } catch(e) { alert('歌单播放失败：'+e.message); }
+}
+\n['qq','netease'].forEach(refreshStatus);loadDevices();refreshPlaylists();
 </script>
 </body>
 </html>
