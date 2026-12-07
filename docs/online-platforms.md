@@ -1,38 +1,85 @@
 # QQ 音乐与网易云音乐在线播放
 
-XiaoMusic 新增独立的在线平台页面：访问 `/platforms`，分别扫码登录 QQ 音乐和网易云音乐，然后搜索歌曲并选择小爱音箱播放。该功能只解析短时播放 URL，不会把在线歌曲下载到本地曲库。
+XiaoMusic 提供独立的在线平台页面：访问 `/platforms`，分别扫码登录 QQ 音乐和网易云音乐，然后搜索歌曲并选择小爱音箱播放。该功能只解析短时播放 URL，不会把在线歌曲下载到本地曲库。
 
-## API 服务
+## 上游项目来源（已核对）
 
-平台 API 由独立服务提供，XiaoMusic 不包含第三方平台 API 的实现。请自行部署可信任的 API 服务，并通过环境变量配置地址：
+| 平台 | 上游项目 | 说明 |
+|---|---|---|
+| QQ 音乐 | [yakult-green-tea/qq-music-api](https://github.com/yakult-green-tea/qq-music-api) | 与截图中的仓库一致。非官方 QQ 音乐 API，支持 QQ 音乐 App 扫码登录、搜索和播放链接；默认端口 3200。当前 Docker 构建固定使用 npm 包 `@yakult-green-tea/qq-music-api@3.3.9`。 |
+| 网易云音乐 | [Binaryify/NeteaseCloudMusicApi](https://github.com/Binaryify/NeteaseCloudMusicApi) | 与截图中的仓库名称一致。该 GitHub 仓库目前已归档；仓库首页指向作者的 [GitLab 上游项目](https://gitlab.com/Binaryify/neteasecloudmusicapi)。Docker Compose 使用 Binaryify 发布的 `binaryify/netease_cloud_music_api` 镜像，默认端口 3000。 |
 
-- `XIAOMUSIC_QQ_API_URL`：QQ 音乐 API 地址，默认 `http://qq-music-api:3200`
-- `XIAOMUSIC_NETEASE_API_URL`：网易云音乐 API 地址，默认 `http://netease-api:3000`
-- `XIAOMUSIC_CONF_PATH`：配置目录，平台 Cookie 保存在 `platform_auth/qq.json` 和 `platform_auth/netease.json`，文件权限为仅当前用户可读写。
+以上均为社区维护的非官方接口，不属于腾讯或网易官方服务。第三方接口可能因平台策略变化而失效，请留意上游项目的版本与公告。
 
-示例（与 XiaoMusic 容器处于同一 Docker 网络时）：
+## 一键启动（Docker Compose）
 
-```yaml
-environment:
-  XIAOMUSIC_QQ_API_URL: http://qq-music-api:3200
-  XIAOMUSIC_NETEASE_API_URL: http://netease-api:3000
-  XIAOMUSIC_CONF_PATH: /app/conf
-volumes:
-  - ./conf:/app/conf
+仓库根目录执行：
+
+```bash
+docker compose up -d --build
 ```
 
-QQ API 适配按 `/login/channels`、`/login/qr/key`、`/login/qr/create`、`/login/qr/check`、`/login/status`、`/search`、`/getMusicPlay/:songmid` 接口约定实现。网易云适配按 `/login/qr/key`、`/login/qr/create`、`/login/qr/check`、`/login/status`、`/cloudsearch`、`/song/url` 实现。不同 API fork 的参数和返回结构可能有差异，若使用的服务不兼容，需要按其文档调整适配器。
+Compose 会一起启动三个容器：
 
-## 使用
+- `xiaomusic`：主程序，网页端口映射为 `58090:8090`
+- `qq-music-api`：基于上游 npm 包 3.3.9 构建，容器内端口 3200
+- `netease-api`：Binaryify 网易云 API 镜像，容器内端口 3000
 
-1. 部署并确认两个 API 服务可从 XiaoMusic 容器访问。
-2. 重新启动 XiaoMusic。
-3. 打开 `http://<XiaoMusic 地址>:8090/platforms`。
-4. 分别扫码登录，选择平台、搜索歌曲、选择设备并播放。
+三个容器加入同一个 `music-net` 网络。XiaoMusic 已自动配置为访问 `http://qq-music-api:3200` 和 `http://netease-api:3000`，不需要额外填写 API 地址。Compose 服务均指定 `linux/amd64`。
+
+打开：
+
+```text
+http://<服务器地址>:58090/platforms
+```
+
+### QQ 登录会话持久化（推荐）
+
+QQ API 支持通过 `QQ_SESSION_SECRET` 加密保存登录会话。首次启动前，在仓库根目录创建 `.env` 文件，设置一个长期固定的随机密钥（至少 32 字节），例如：
+
+```dotenv
+QQ_SESSION_SECRET=请替换为你自己生成的至少32字节随机密钥
+```
+
+可用以下命令生成密钥：
+
+```bash
+openssl rand -hex 32
+```
+
+之后启动或更新容器时保持该密钥不变。QQ API 的设备身份和会话文件保存在 Docker 命名卷 `qq-music-auth` 中。若不设置密钥，服务仍可启动，但登录会话可能无法在容器重建后恢复，需要重新扫码。
+
+### 常用命令
+
+```bash
+# 查看三个服务状态
+docker compose ps
+
+# 查看日志
+docker compose logs -f xiaomusic qq-music-api netease-api
+
+# 更新并重建
+docker compose pull
+docker compose up -d --build
+
+# 停止服务（保留登录数据）
+docker compose down
+```
+
+不要使用 `docker compose down -v`，否则会删除 QQ 登录状态卷。
+
+## API 适配说明
+
+XiaoMusic 通过以下接口与服务通信：
+
+- QQ 音乐：`/login/channels`、`/login/qr/key`、`/login/qr/create`、`/login/qr/check`、`/login/status`、`/search`、`/getMusicPlay/:songmid`
+- 网易云音乐：`/login/qr/key`、`/login/qr/create`、`/login/qr/check`、`/login/status`、`/cloudsearch`、`/song/url`
+
+不同上游版本的接口参数和返回结构可能变化；如上游升级导致登录、搜索或取链异常，需要同步更新 `xiaomusic/platform_music.py` 的适配逻辑。
 
 ## 重要说明
 
-- 第三方音乐 API 是社区维护项目，不是 QQ 音乐或网易云音乐官方接口，稳定性和隐私保护取决于你部署的服务。
-- 登录 Cookie 属于敏感凭据，不要提交到 Git、日志或公开服务；请只使用自己控制的 API 服务。
+- 登录 Cookie 和会话凭据属于敏感信息，请勿提交到 Git、日志或公开服务；只使用自己信任的 API 服务。
 - 播放链接可能过期；版权、会员、地区和曲目限制仍然适用。此功能不会绕过 DRM 或付费限制。
-- 本地下载开关默认设为禁用；本地音乐播放与设备控制的既有能力仍保留。
+- 在线歌曲只获取播放 URL，不下载到本地曲库。本地下载/上传功能按项目配置禁用。
+- 网易云上游 GitHub 仓库已归档，镜像和 GitLab 上游的更新节奏请自行留意。
