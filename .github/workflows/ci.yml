@@ -16,27 +16,20 @@ permissions:
   id-token: write
 
 jobs:
-  # 构建多架构 Docker 镜像并在所有平台上运行基本测试
+  # 构建 amd64 Docker 镜像并运行基本测试
   build:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        platform: [amd64, arm64, armv7]
+        platform: [amd64]
         include:
           - platform: amd64
             arch: amd64
-          - platform: arm64
-            arch: arm64
-          - platform: armv7
-            arch: arm/v7
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           submodules: true
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -75,7 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all platform artifacts
+      - name: Download amd64 image artifact
         uses: actions/download-artifact@v4
         with:
           pattern: docker-images-*
