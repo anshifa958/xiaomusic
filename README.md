@@ -382,3 +382,10 @@ docker build -t xiaomusic .
 ## License
 
 [MIT](https://github.com/hanxi/xiaomusic/blob/main/LICENSE) License © 2024 涵曦
+
+
+## 在线音乐平台（QQ 音乐 / 网易云音乐）
+
+本分支新增 `/platforms` 在线音乐页面，支持分别扫码登录 QQ 音乐与网易云音乐、在线搜索并将歌曲推送到小爱音箱。不会下载在线歌曲；本地下载与上传接口在此版本中禁用。
+
+部署和 API 服务配置请查看 [在线音乐平台说明](docs/online-platforms.md)。
