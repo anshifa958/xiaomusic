@@ -16,7 +16,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install aiohttp qrcode pillow
       - name: Compile Python modules
-        run: python -m compileall -q xiaomusic
+        run: python -m compileall -q xiaomusic tests
+      - name: Run platform adapter tests
+        run: python -m unittest discover -s tests -v
       - name: Validate JSON config
         run: python -m json.tool config-example.json > /dev/null
