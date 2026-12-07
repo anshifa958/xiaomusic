@@ -44,7 +44,10 @@ services:
       - music-net
 
   netease-api:
-    image: binaryify/netease_cloud_music_api:latest
+    build:
+      context: .
+      dockerfile: docker/netease-api/Dockerfile
+    image: xiaomusic-netease-api:4.42.0
     container_name: netease-api
     restart: unless-stopped
     platform: linux/amd64
