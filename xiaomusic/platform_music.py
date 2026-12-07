@@ -107,6 +107,24 @@ class PlatformMusicService:
         return payload.get("data", payload) if isinstance(payload, dict) else {}
 
     @staticmethod
+    def _format_artists(value):
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            names = []
+            for artist in value:
+                if isinstance(artist, dict):
+                    name = artist.get("name") or artist.get("title")
+                else:
+                    name = str(artist)
+                if name:
+                    names.append(str(name))
+            return " / ".join(names)
+        if isinstance(value, dict):
+            return str(value.get("name") or value.get("title") or "")
+        return ""
+
+    @staticmethod
     def _qr_image(payload):
         data = PlatformMusicService._data(payload)
         if isinstance(data, dict):
@@ -209,28 +227,29 @@ class PlatformMusicService:
                 data = self._data(payload)
                 logged_in = bool(data.get("loggedIn", data.get("logged_in", data.get("uin"))))
             else:
-                payload = await self._request(
-                    provider,
-                    "/login/status",
-                    method="POST",
-                    body={"cookie": self._load_auth(provider).get("cookie", "")},
-                )
+                payload = await self._request(provider, "/login/status")
                 data = self._data(payload)
                 logged_in = bool(data.get("account") or data.get("profile") or data.get("loggedIn"))
-            return {"success": True, "provider": provider, "logged_in": logged_in}
+            return {
+                "success": True,
+                "provider": provider,
+                "service_available": True,
+                "logged_in": logged_in,
+            }
         except Exception as exc:
-            return {"success": True, "provider": provider, "logged_in": False, "message": str(exc)}
+            return {
+                "success": True,
+                "provider": provider,
+                "service_available": False,
+                "logged_in": False,
+                "message": str(exc),
+            }
 
     async def logout(self, provider):
         if provider == "qq":
             await self._request(provider, "/logout")
         elif provider == "netease":
-            await self._request(
-                provider,
-                "/logout",
-                method="POST",
-                body={"cookie": self._load_auth(provider).get("cookie", "")},
-            )
+            await self._request(provider, "/logout")
         else:
             raise ValueError("不支持的音乐平台")
         path = self._auth_file(provider)
@@ -256,7 +275,9 @@ class PlatformMusicService:
                 songs.append({
                     "id": str(item.get("songmid") or item.get("mid") or item.get("id") or ""),
                     "title": item.get("name") or item.get("title") or "",
-                    "artist": item.get("singerName") or item.get("singer") or item.get("artist") or "",
+                    "artist": self._format_artists(
+                        item.get("singerName") or item.get("singer") or item.get("artist") or ""
+                    ),
                     "album": item.get("albumName") or item.get("album") or "",
                     "cover": item.get("cover") or item.get("pic") or "",
                     "duration": item.get("interval") or item.get("duration") or 0,
