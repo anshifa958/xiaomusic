@@ -113,6 +113,7 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "https://audio.example/fallback.mp3")
         self.assertEqual(service._request.await_count, 2)
+
     def test_artist_normalization(self):
         self.assertEqual(
             PlatformMusicService._format_artists(
