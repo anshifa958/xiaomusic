@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock
 
+from xiaomusic.command_handler import CommandHandler
 from xiaomusic.platform_music import PlatformMusicService
 
 
@@ -116,6 +117,14 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "https://audio.example/fallback.mp3")
         self.assertEqual(service._request.await_count, 2)
+
+    def test_voice_play_keyword_extraction(self):
+        extract = CommandHandler.extract_platform_voice_play_keyword
+        self.assertEqual(extract("播放周杰伦的晴天"), "周杰伦的晴天")
+        self.assertEqual(extract("小爱同学，来一首稻香。"), "稻香")
+        self.assertEqual(extract("我想听 夜曲"), "夜曲")
+        self.assertIsNone(extract("播放列表 我的收藏"))
+        self.assertIsNone(extract("下一首"))
 
     def test_artist_normalization(self):
         self.assertEqual(
