@@ -51,6 +51,20 @@ class CommandHandler:
             return None
         return keyword
 
+
+    @staticmethod
+    def extract_platform_voice_playlist_keyword(query):
+        text = re.sub(r"^小爱同学[，,。\\s]*", "", str(query or "").strip())
+        patterns = (
+            r"^(?:请)?播放(?:我的)?歌单\\s*(.+?)\\s*[。！!？?，,]*$",
+            r"^(?:请)?播放\\s*(.+?)\\s*歌单[。！!？?，,]*$",
+        )
+        for pattern in patterns:
+            match = re.match(pattern, text)
+            if match:
+                return match.group(1).strip()
+        return None
+
     async def do_check_cmd(self, did="", query="", ctrl_panel=True, **kwargs):
         """检查并执行命令
         这是命令处理的入口方法，负责：
@@ -74,15 +88,29 @@ class CommandHandler:
             device = self.xiaomusic.device_manager.devices[did]
             # 自然语音点歌优先走 QQ 音乐，无法播放时回退网易云。
             # 控制面板命令仍保持原有行为。
-            voice_song = (
-                self.extract_platform_voice_play_keyword(query)
+            voice_playlist = (
+                self.extract_platform_voice_playlist_keyword(query)
                 if not ctrl_panel
                 else None
             )
-            if voice_song:
+            voice_song = (
+                self.extract_platform_voice_play_keyword(query)
+                if not ctrl_panel and not voice_playlist
+                else None
+            )
+            if voice_playlist:
+                opvalue, oparg = "platform_voice_playlist_play", voice_playlist
+            elif voice_song:
                 opvalue, oparg = "platform_voice_play", voice_song
             else:
                 opvalue, oparg = self.match_cmd(device, query, ctrl_panel)
+                # 在线音乐模式不允许语音命令回落到本地曲库播放入口。
+                if not ctrl_panel and opvalue in {
+                    "play", "playlocal", "search_play", "search_playlocal",
+                    "play_music_list", "play_music_list_index",
+                }:
+                    self.log.info("在线音乐模式已拦截本地曲库语音命令：%s", query)
+                    opvalue, oparg = None, None
             if not opvalue:
                 # 未匹配到命令，等待后检查是否需要重播
                 await asyncio.sleep(1)
