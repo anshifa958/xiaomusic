@@ -5,6 +5,7 @@ RUN apk add --no-cache git tini \
 
 ENV NODE_ENV=production
 
+RUN mkdir -p /app && chown node:node /app
 USER node
 WORKDIR /app
 
