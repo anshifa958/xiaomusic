@@ -27,7 +27,7 @@
   "music_list_url": "",
   "music_list_json": "",
   "custom_play_list_json": "",
-  "disable_download": false,
+  "disable_download": true,
   "key_word_dict": {
     "下一首": "play_next",
     "上一首": "play_prev",
