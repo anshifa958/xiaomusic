@@ -1,0 +1,96 @@
+import unittest
+from unittest.mock import AsyncMock
+
+from xiaomusic.platform_music import PlatformMusicService
+
+
+class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_qq_search_response(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "total": 1,
+                "items": [
+                    {
+                        "songmid": "001abc",
+                        "name": "测试歌曲",
+                        "singer": [{"name": "测试歌手"}],
+                        "album": {"name": "测试专辑"},
+                    }
+                ],
+            }
+        )
+
+        result = await service.search("qq", "测试歌曲")
+
+        self.assertEqual(result["data"][0]["id"], "001abc")
+        self.assertEqual(result["data"][0]["artist"], "测试歌手")
+
+    async def test_netease_search_response(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "result": {
+                    "songCount": 1,
+                    "songs": [
+                        {
+                            "id": 123,
+                            "name": "测试歌曲",
+                            "ar": [{"name": "测试歌手"}],
+                            "al": {"name": "测试专辑", "picUrl": "https://img.example/1.jpg"},
+                            "dt": 180000,
+                        }
+                    ],
+                },
+            }
+        )
+
+        result = await service.search("netease", "测试歌曲")
+
+        self.assertEqual(result["data"][0]["id"], "123")
+        self.assertEqual(result["data"][0]["artist"], "测试歌手")
+        self.assertEqual(result["data"][0]["cover"], "https://img.example/1.jpg")
+
+    async def test_qq_play_url_nested_response(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "data": {
+                    "playUrl": {
+                        "001abc": {"url": "https://audio.example/qq.m4a"}
+                    }
+                },
+            }
+        )
+
+        result = await service.get_play_url("qq", "001abc")
+
+        self.assertEqual(result, "https://audio.example/qq.m4a")
+
+    async def test_netease_play_url_response(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "data": [{"id": 123, "url": "https://audio.example/ncm.mp3"}],
+            }
+        )
+
+        result = await service.get_play_url("netease", "123")
+
+        self.assertEqual(result, "https://audio.example/ncm.mp3")
+
+    def test_artist_normalization(self):
+        self.assertEqual(
+            PlatformMusicService._format_artists(
+                [{"name": "歌手甲"}, {"name": "歌手乙"}]
+            ),
+            "歌手甲 / 歌手乙",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
