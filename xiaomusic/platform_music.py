@@ -280,6 +280,8 @@ class PlatformMusicService:
             )
             data = self._data(payload)
             url = data.get("url") or data.get("playUrl")
+            if isinstance(url, list):
+                url = next((item.get("url") for item in url if isinstance(item, dict) and item.get("url")), None)
             if isinstance(url, dict):
                 url = url.get("url")
         elif provider == "netease":
@@ -287,8 +289,13 @@ class PlatformMusicService:
                 provider, "/song/url", {"id": song_id, "br": 999000}
             )
             data = self._data(payload)
-            rows = data.get("data", []) if isinstance(data, dict) else []
-            url = rows[0].get("url") if rows else None
+            if isinstance(data, list):
+                rows = data
+            elif isinstance(data, dict):
+                rows = data.get("data", [])
+            else:
+                rows = []
+            url = rows[0].get("url") if rows and isinstance(rows[0], dict) else None
         else:
             raise ValueError("不支持的音乐平台")
         if not url:
