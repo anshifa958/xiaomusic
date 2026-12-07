@@ -3,7 +3,7 @@ name: Python syntax check
 on:
   push:
     branches:
-      - feature/qq-netease-streaming
+      - main
   pull_request:
     branches:
       - main
