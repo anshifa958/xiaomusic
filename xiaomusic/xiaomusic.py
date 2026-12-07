@@ -48,6 +48,8 @@ class XiaoMusic:
         self.device_manager = None
 
         self.running_task = []
+        self._platform_queues = {}
+        self._platform_queue_tasks = {}
 
         # 音乐库管理器（延迟初始化，在配置准备好之后）
         self.music_library = None
@@ -306,6 +308,7 @@ class XiaoMusic:
 
     # 播放一个 url
     async def play_url(self, did="", arg1="", **kwargs):
+        self.cancel_platform_queue(did)
         self.log.info(f"手动推送链接：{arg1}")
         url = arg1
         return await self.device_manager.devices[did].group_player_play(url)
@@ -436,9 +439,78 @@ class XiaoMusic:
         """委托给 online_music_service"""
         return await self.online_music_service.add_singer_song(list_name, name)
 
+    async def platform_playlist_play(self, did="", provider="", playlist_id="", playlist_name=""):
+        """Play an online playlist as a URL-only queue; audio is never stored locally."""
+        if did in self._platform_queue_tasks:
+            self._platform_queue_tasks[did].cancel()
+        result = await platform_music_service.playlist_detail(provider, playlist_id)
+        songs = result.get("data", [])
+        if not songs:
+            raise RuntimeError("歌单没有可播放歌曲")
+        self._platform_queues[did] = {"provider": provider, "songs": songs, "index": 0, "name": playlist_name}
+        await self._platform_play_queue_item(did)
+
+    async def _platform_play_queue_item(self, did):
+        queue = self._platform_queues.get(did)
+        if not queue:
+            return
+        songs = queue["songs"]
+        while queue["index"] < len(songs):
+            song = songs[queue["index"]]
+            queue["index"] += 1
+            try:
+                url = await platform_music_service.get_play_url(queue["provider"], song["id"])
+                await self.play_url(did=did, arg1=url)
+                duration = float(song.get("duration") or 0)
+                if duration > 1000:
+                    duration /= 1000
+                if duration <= 0:
+                    duration = 210
+                task = asyncio.create_task(self._platform_queue_wait(did, duration + 2))
+                self._platform_queue_tasks[did] = task
+                return
+            except Exception as exc:
+                self.log.warning("在线歌单歌曲无法播放，跳过 %s：%s", song.get("title"), exc)
+        self._platform_queues.pop(did, None)
+        self._platform_queue_tasks.pop(did, None)
+        await self.do_tts(did, "歌单播放完毕")
+
+    async def _platform_queue_wait(self, did, seconds):
+        try:
+            await asyncio.sleep(seconds)
+            await self._platform_play_queue_item(did)
+        except asyncio.CancelledError:
+            return
+        finally:
+            if self._platform_queue_tasks.get(did) is asyncio.current_task():
+                self._platform_queue_tasks.pop(did, None)
+
+    def cancel_platform_queue(self, did):
+        task = self._platform_queue_tasks.pop(did, None)
+        if task:
+            task.cancel()
+        self._platform_queues.pop(did, None)
+
+    async def platform_voice_playlist_play(self, did="", arg1="", **kwargs):
+        keyword = str(arg1 or "").strip()
+        if not keyword:
+            return await self.handle_fatal_error(did, "没有听清歌单名称。")
+        for provider in ("qq", "netease"):
+            try:
+                playlists = (await platform_music_service.list_playlists(provider)).get("data", [])
+                matched = next((p for p in playlists if keyword.lower() in p["name"].lower()), None)
+                if not matched:
+                    continue
+                await self.platform_playlist_play(did, provider, matched["id"], matched["name"])
+                return {"success": True, "provider": provider, "playlist": matched}
+            except Exception as exc:
+                self.log.warning("%s 在线歌单播放失败：%s", provider, exc)
+        return await self.handle_fatal_error(did, f"没有找到可播放的歌单《{keyword}》。")
+
     # 自然语音点歌：QQ 音乐优先，失败时回退网易云音乐
     async def platform_voice_play(self, did="", arg1="", **kwargs):
         keyword = str(arg1 or "").strip()
+        self.cancel_platform_queue(did)
         if not keyword:
             return await self.handle_fatal_error(did, "没有听清歌曲名称，请再说一次。")
 
