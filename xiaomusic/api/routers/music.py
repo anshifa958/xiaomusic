@@ -306,7 +306,9 @@ async def delmusic(data: MusicItem):
 @router.post("/playmusic")
 async def playmusic(data: DidPlayMusic):
     """播放音乐"""
-    raise HTTPException(status_code=403, detail="本版本已禁用本地曲库播放，请使用在线音乐平台")
+    raise HTTPException(
+        status_code=403, detail="本版本已禁用本地曲库播放，请使用在线音乐平台"
+    )
 
 
 @router.post("/refreshmusictag")

@@ -51,7 +51,6 @@ class CommandHandler:
             return None
         return keyword
 
-
     @staticmethod
     def extract_platform_voice_playlist_keyword(query):
         text = re.sub(r"^小爱同学[，,。\\s]*", "", str(query or "").strip())
@@ -106,8 +105,12 @@ class CommandHandler:
                 opvalue, oparg = self.match_cmd(device, query, ctrl_panel)
                 # 在线音乐模式不允许语音命令回落到本地曲库播放入口。
                 if not ctrl_panel and opvalue in {
-                    "play", "playlocal", "search_play", "search_playlocal",
-                    "play_music_list", "play_music_list_index",
+                    "play",
+                    "playlocal",
+                    "search_play",
+                    "search_playlocal",
+                    "play_music_list",
+                    "play_music_list_index",
                 }:
                     self.log.info("在线音乐模式已拦截本地曲库语音命令：%s", query)
                     opvalue, oparg = None, None

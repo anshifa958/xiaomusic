@@ -32,7 +32,9 @@ async def curplaylist(did: str = ""):
 @router.post("/playmusiclist")
 async def playmusiclist(data: DidPlayMusicList):
     """播放音乐列表"""
-    raise HTTPException(status_code=403, detail="本版本已禁用本地曲库歌单播放，请使用在线音乐平台歌单")
+    raise HTTPException(
+        status_code=403, detail="本版本已禁用本地曲库歌单播放，请使用在线音乐平台歌单"
+    )
 
 
 @router.post("/playlistadd")

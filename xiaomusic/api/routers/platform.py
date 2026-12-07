@@ -91,7 +91,9 @@ async def platform_playlist_play(data: dict):
     if not did or not xiaomusic.did_exist(did):
         raise HTTPException(status_code=400, detail="请选择有效的小爱音箱")
     try:
-        return await xiaomusic.platform_playlist_play(did, provider, playlist_id, playlist_name)
+        return await xiaomusic.platform_playlist_play(
+            did, provider, playlist_id, playlist_name
+        )
     except Exception as exc:
         _raise_api_error(exc)
 
