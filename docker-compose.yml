@@ -45,8 +45,8 @@ services:
 
   netease-api:
     build:
-      context: .
-      dockerfile: docker/netease-api/Dockerfile
+      context: ./docker/netease-api
+      dockerfile: Dockerfile
     image: xiaomusic-netease-api:4.42.0
     container_name: netease-api
     restart: unless-stopped
