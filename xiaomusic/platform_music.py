@@ -1,0 +1,299 @@
+"""QQ Music / NetEase Cloud Music streaming bridge.
+
+The upstream music APIs are community-maintained services. This module only
+resolves metadata and temporary playback URLs; it never downloads audio files.
+"""
+import asyncio
+import base64
+import io
+import json
+import os
+import time
+from pathlib import Path
+from urllib.parse import urljoin
+
+import aiohttp
+import qrcode
+
+
+class PlatformMusicService:
+    PROVIDERS = {"qq", "netease"}
+
+    def __init__(self):
+        self._qr_sessions = {}
+        self._qr_lock = asyncio.Lock()
+        self._timeout = aiohttp.ClientTimeout(total=20)
+
+    def _base_url(self, provider):
+        env_name = (
+            "XIAOMUSIC_QQ_API_URL"
+            if provider == "qq"
+            else "XIAOMUSIC_NETEASE_API_URL"
+        )
+        default = "http://qq-music-api:3200" if provider == "qq" else "http://netease-api:3000"
+        return os.getenv(env_name, default).rstrip("/") + "/"
+
+    def _auth_file(self, provider):
+        conf_path = os.getenv("XIAOMUSIC_CONF_PATH", "conf")
+        path = Path(conf_path) / "platform_auth"
+        path.mkdir(parents=True, exist_ok=True)
+        return path / f"{provider}.json"
+
+    def _load_auth(self, provider):
+        path = self._auth_file(provider)
+        if not path.exists():
+            return {}
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _save_auth(self, provider, data):
+        path = self._auth_file(provider)
+        temp_path = path.with_suffix(".tmp")
+        temp_path.write_text(
+            json.dumps(data, ensure_ascii=False), encoding="utf-8"
+        )
+        os.chmod(temp_path, 0o600)
+        temp_path.replace(path)
+
+    async def _request(self, provider, endpoint, params=None, method="GET", body=None):
+        if provider not in self.PROVIDERS:
+            raise ValueError("不支持的音乐平台")
+        params = dict(params or {})
+        auth = self._load_auth(provider)
+        headers = {"Accept": "application/json"}
+        if provider == "qq":
+            if auth.get("session_token"):
+                headers["X-QQ-Session"] = auth["session_token"]
+            if auth.get("cookie"):
+                headers["Cookie"] = auth["cookie"]
+        elif auth.get("cookie"):
+            params.setdefault("cookie", auth["cookie"])
+
+        url = urljoin(self._base_url(provider), endpoint.lstrip("/"))
+        async with aiohttp.ClientSession(timeout=self._timeout) as session:
+            async with session.request(
+                method, url, params=params, json=body, headers=headers
+            ) as response:
+                set_cookie = response.headers.getall("Set-Cookie", [])
+                if set_cookie:
+                    pairs = [item.split(";", 1)[0] for item in set_cookie]
+                    old = auth.get("cookie", "")
+                    jar = {part.split("=", 1)[0]: part for part in old.split(";") if "=" in part}
+                    for part in pairs:
+                        if "=" in part:
+                            jar[part.split("=", 1)[0]] = part
+                    auth["cookie"] = "; ".join(jar.values())
+                    self._save_auth(provider, auth)
+                payload = await response.json(content_type=None)
+                if response.status >= 400:
+                    raise RuntimeError(
+                        f"{provider} API HTTP {response.status}: "
+                        f"{payload.get('message', payload.get('msg', '请求失败')) if isinstance(payload, dict) else '请求失败'}"
+                    )
+        if isinstance(payload, dict):
+            data = payload.get("data")
+            if provider == "qq" and isinstance(data, dict) and data.get("token"):
+                auth["session_token"] = data["token"]
+                self._save_auth(provider, auth)
+            if provider == "netease" and payload.get("cookie"):
+                auth["cookie"] = payload["cookie"]
+                self._save_auth(provider, auth)
+        return payload
+
+    @staticmethod
+    def _data(payload):
+        return payload.get("data", payload) if isinstance(payload, dict) else {}
+
+    @staticmethod
+    def _qr_image(payload):
+        data = PlatformMusicService._data(payload)
+        if isinstance(data, dict):
+            for key in ("qrimg", "qrcode", "qrImage", "qr"):
+                value = data.get(key)
+                if isinstance(value, str) and value:
+                    if value.startswith(("data:image/", "https://", "http://")):
+                        return value
+                    return "data:image/png;base64," + value
+            for key in ("url", "qrurl", "loginUrl"):
+                value = data.get(key)
+                if isinstance(value, str) and value:
+                    qr = qrcode.QRCode(box_size=7, border=2)
+                    qr.add_data(value)
+                    qr.make(fit=True)
+                    image = qr.make_image(fill_color="black", back_color="white")
+                    buffer = io.BytesIO()
+                    image.save(buffer, format="PNG")
+                    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+        return ""
+
+    async def create_qr(self, provider):
+        if provider == "netease":
+            key_result = await self._request(
+                provider, "/login/qr/key", {"timestamp": int(time.time() * 1000)}
+            )
+            key_data = self._data(key_result)
+            key = key_data.get("unikey") or key_data.get("key")
+            if not key:
+                raise RuntimeError("网易云音乐没有返回二维码 key")
+            qr_result = await self._request(
+                provider,
+                "/login/qr/create",
+                {"key": key, "qrimg": "true", "timestamp": int(time.time() * 1000)},
+            )
+        elif provider == "qq":
+            await self._request(provider, "/login/channels")
+            key_result = await self._request(
+                provider, "/login/qr/key", {"channel": "qqmusic"}
+            )
+            key_data = self._data(key_result)
+            key = key_data.get("unikey") or key_data.get("key")
+            if not key:
+                raise RuntimeError("QQ 音乐 API 没有返回二维码 key")
+            qr_result = await self._request(
+                provider, "/login/qr/create", {"key": key}
+            )
+        else:
+            raise ValueError("不支持的音乐平台")
+
+        qr_image = self._qr_image(qr_result)
+        if not qr_image:
+            raise RuntimeError("音乐平台没有返回可显示的二维码")
+        async with self._qr_lock:
+            self._qr_sessions[(provider, str(key))] = time.time()
+        return {"success": True, "provider": provider, "key": str(key), "qr_image": qr_image}
+
+    async def check_qr(self, provider, key):
+        if (provider, str(key)) not in self._qr_sessions:
+            raise ValueError("二维码不存在或已过期，请重新生成")
+        if provider == "netease":
+            payload = await self._request(
+                provider,
+                "/login/qr/check",
+                {"key": key, "timestamp": int(time.time() * 1000)},
+            )
+            status = payload.get("code", self._data(payload).get("code"))
+            if status == 803:
+                data = self._data(payload)
+                if data.get("cookie"):
+                    auth = self._load_auth(provider)
+                    auth["cookie"] = data["cookie"]
+                    self._save_auth(provider, auth)
+        else:
+            payload = await self._request(provider, "/login/qr/check", {"key": key})
+            data = self._data(payload)
+            status = data.get("code", payload.get("code"))
+            if status == 803:
+                token = data.get("token") or payload.get("token")
+                if token:
+                    auth = self._load_auth(provider)
+                    auth["session_token"] = token
+                    self._save_auth(provider, auth)
+        if status == 803:
+            self._qr_sessions.pop((provider, str(key)), None)
+        if status == 800:
+            self._qr_sessions.pop((provider, str(key)), None)
+        return {
+            "success": True,
+            "provider": provider,
+            "code": status,
+            "message": {801: "等待扫码", 802: "已扫码，请在手机上确认", 803: "登录成功", 800: "二维码已过期"}.get(status, "登录状态未知"),
+        }
+
+    async def login_status(self, provider):
+        try:
+            if provider == "qq":
+                payload = await self._request(provider, "/login/status")
+                data = self._data(payload)
+                logged_in = bool(data.get("loggedIn", data.get("logged_in", data.get("uin"))))
+            else:
+                payload = await self._request(provider, "/login/status")
+                data = self._data(payload)
+                logged_in = bool(data.get("account") or data.get("profile") or data.get("loggedIn"))
+            return {"success": True, "provider": provider, "logged_in": logged_in}
+        except Exception as exc:
+            return {"success": True, "provider": provider, "logged_in": False, "message": str(exc)}
+
+    async def logout(self, provider):
+        await self._request(provider, "/logout")
+        path = self._auth_file(provider)
+        if path.exists():
+            path.unlink()
+        return {"success": True}
+
+    async def search(self, provider, keyword, page=1, limit=20):
+        if not keyword.strip():
+            return {"success": False, "error": "请输入歌曲名称"}
+        if provider == "qq":
+            payload = await self._request(
+                provider, "/search",
+                {"keyword": keyword, "type": "song", "page": page, "limit": min(limit, 20)},
+            )
+            data = self._data(payload)
+            items = data.get("items") or data.get("list") or []
+            total = data.get("total", len(items))
+            songs = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                songs.append({
+                    "id": str(item.get("songmid") or item.get("mid") or item.get("id") or ""),
+                    "title": item.get("name") or item.get("title") or "",
+                    "artist": item.get("singerName") or item.get("singer") or item.get("artist") or "",
+                    "album": item.get("albumName") or item.get("album") or "",
+                    "cover": item.get("cover") or item.get("pic") or "",
+                    "duration": item.get("interval") or item.get("duration") or 0,
+                    "provider": provider,
+                })
+        else:
+            offset = max(page - 1, 0) * limit
+            payload = await self._request(
+                provider, "/cloudsearch",
+                {"keywords": keyword, "type": 1, "limit": limit, "offset": offset},
+            )
+            data = self._data(payload)
+            result = data.get("result", data) if isinstance(data, dict) else {}
+            raw_songs = result.get("songs", []) if isinstance(result, dict) else []
+            total = result.get("songCount", len(raw_songs)) if isinstance(result, dict) else len(raw_songs)
+            songs = []
+            for item in raw_songs:
+                artists = item.get("ar") or item.get("artists") or []
+                album = item.get("al") or item.get("album") or {}
+                songs.append({
+                    "id": str(item.get("id", "")),
+                    "title": item.get("name", ""),
+                    "artist": " / ".join(a.get("name", "") for a in artists if isinstance(a, dict)),
+                    "album": album.get("name", "") if isinstance(album, dict) else "",
+                    "cover": album.get("picUrl", "") if isinstance(album, dict) else "",
+                    "duration": item.get("dt", item.get("duration", 0)),
+                    "provider": provider,
+                })
+        return {"success": True, "provider": provider, "total": total, "data": songs}
+
+    async def get_play_url(self, provider, song_id):
+        if not song_id:
+            raise ValueError("缺少歌曲 ID")
+        if provider == "qq":
+            payload = await self._request(
+                provider, f"/getMusicPlay/{song_id}", {"quality": "best"}
+            )
+            data = self._data(payload)
+            url = data.get("url") or data.get("playUrl")
+            if isinstance(url, dict):
+                url = url.get("url")
+        elif provider == "netease":
+            payload = await self._request(
+                provider, "/song/url", {"id": song_id, "br": 999000}
+            )
+            data = self._data(payload)
+            rows = data.get("data", []) if isinstance(data, dict) else []
+            url = rows[0].get("url") if rows else None
+        else:
+            raise ValueError("不支持的音乐平台")
+        if not url:
+            raise RuntimeError("平台未返回可播放链接，可能是版权、会员、地区或曲目限制")
+        return url
+
+
+platform_music_service = PlatformMusicService()
