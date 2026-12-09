@@ -16,6 +16,7 @@ services:
       - ./xiaomusic/static/platforms.html:/app/xiaomusic/static/platforms.html:ro
       - ./xiaomusic/platform_music.py:/app/xiaomusic/platform_music.py:ro
       - ./xiaomusic/api/routers/platform.py:/app/xiaomusic/api/routers/platform.py:ro
+      - ./xiaomusic/xiaomusic.py:/app/xiaomusic/xiaomusic.py:ro
       - ./music:/app/music
     depends_on:
       qq-music-api:
