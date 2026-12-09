@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=ghcr.io/anshifa958/xiaomusic:latest
+ARG BASE_IMAGE=ghcr.io/anshifa958/xiaomusic:base-latest
 # The two API build stages mirror the versions in this project's original Dockerfiles.
 FROM node:24-alpine AS qq
 WORKDIR /app

@@ -1,6 +1,6 @@
 services:
   xiaomusic:
-    image: ghcr.io/anshifa958/xiaomusic:unified-latest
+    image: ghcr.io/anshifa958/xiaomusic:latest
     container_name: xiaomusic
     restart: unless-stopped
     platform: linux/amd64

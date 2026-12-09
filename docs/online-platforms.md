@@ -64,3 +64,5 @@ docker compose down
 ```
 
 QQ 单曲与语音点歌、QQ 在线歌单优先请求 MP3，并由 XiaoMusic 代理播放以兼容部分小爱音箱；网易云保持原播放方式。QQ 音频直连问题尚未确认解决。歌曲能否播放仍受平台账号、内容授权和地区等条件限制。
+
+GitHub Actions 会将整合镜像发布为 `ghcr.io/anshifa958/xiaomusic:latest`，并更新 `main` Release 的 `xiaomusic-main-amd64.tar` 附件。该附件包含 `latest` 和对应提交的 `sha-` 标签。Release 的 `main` 标签不随附件更新而移动。

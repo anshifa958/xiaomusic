@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 concurrency:
@@ -43,8 +43,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ${{ steps.image.outputs.name }}:latest
-            ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
+            ${{ steps.image.outputs.name }}:base-latest
+            ${{ steps.image.outputs.name }}:base-sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -56,9 +56,20 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            BASE_IMAGE=${{ steps.image.outputs.name }}:sha-${{ github.sha }}
+            BASE_IMAGE=${{ steps.image.outputs.name }}:base-sha-${{ github.sha }}
           tags: |
-            ${{ steps.image.outputs.name }}:unified-latest
-            ${{ steps.image.outputs.name }}:unified-sha-${{ github.sha }}
+            ${{ steps.image.outputs.name }}:latest
+            ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
           cache-from: type=gha,scope=unified
           cache-to: type=gha,mode=max,scope=unified
+
+      - name: Update main release image archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE_NAME:sha-$GITHUB_SHA"
+          docker tag "$IMAGE_NAME:sha-$GITHUB_SHA" "$IMAGE_NAME:latest"
+          docker save "$IMAGE_NAME:sha-$GITHUB_SHA" "$IMAGE_NAME:latest" -o xiaomusic-main-amd64.tar
+          gh release upload main xiaomusic-main-amd64.tar --clobber --repo "$GITHUB_REPOSITORY"
