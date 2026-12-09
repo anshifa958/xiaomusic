@@ -167,6 +167,9 @@ class AuthManager:
                 str(self.mi_token_home),
             )
 
+            if await self._reuse_saved_session(mi_account):
+                return True
+
             self.set_token(mi_account)
             token_info = mi_account.token
             self.log.info(
@@ -242,6 +245,54 @@ class AuthManager:
             else:
                 self.log.warning(f"[AUTH-LOGIN] 异常: {e}")
             return False
+
+    async def _reuse_saved_session(self, account):
+        """Reuse a still-valid saved micoapi session before requesting a new one."""
+        if self.config.account or self.config.password:
+            return False
+        token = account.token
+        if (
+            not isinstance(token, dict)
+            or not token.get("micoapi")
+            or not token.get("userId")
+        ):
+            return False
+        auth_path = os.path.join(self.config.conf_path, "auth.json")
+        if os.path.isfile(auth_path):
+            try:
+                with open(auth_path, encoding="utf-8") as f:
+                    saved_user = json.load(f).get("userId")
+                if saved_user and str(saved_user) != str(token["userId"]):
+                    return False
+            except (OSError, ValueError, TypeError):
+                return False
+
+        original_request = account.mi_request
+
+        async def validate_without_relogin(sid, url, data, headers, relogin=True):
+            return await original_request(sid, url, data, headers, relogin=False)
+
+        account.mi_request = validate_without_relogin
+        try:
+            mina = MiNAService(account)
+            devices = await mina.device_list()
+            if not isinstance(devices, list):
+                return False
+        except Exception:
+            return False
+        finally:
+            account.mi_request = original_request
+
+        self.mina_service = mina
+        self.miio_service = MiIOService(account)
+        self._patch_account(account)
+        self.login_acount = self.config.account
+        self.login_password = self.config.password
+        self._last_login_ok = True
+        self._last_login_time = time.time()
+        self._consecutive_failures = 0
+        self.log.info("[AUTH] 已复用有效的小米设备会话")
+        return True
 
     async def _try_fresh_session_and_relogin(self, old_mi_account):
         self.log.info("[AUTH-FRESH] 尝试使用全新 session 重新登录...")
