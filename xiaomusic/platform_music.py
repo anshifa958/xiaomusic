@@ -264,8 +264,13 @@ class PlatformMusicService:
             if provider == "qq":
                 payload = await self._request(provider, "/login/status")
                 data = self._data(payload)
+                profile = data.get("profile")
+                profile_id = profile.get("musicid") if isinstance(profile, dict) else None
                 logged_in = bool(
-                    data.get("loggedIn", data.get("logged_in", data.get("uin")))
+                    data.get("loggedIn")
+                    or data.get("logged_in")
+                    or data.get("uin")
+                    or (profile_id and str(profile_id) != "0")
                 )
             else:
                 payload = await self._request(provider, "/login/status")
@@ -384,11 +389,16 @@ class PlatformMusicService:
         if not song_id:
             raise ValueError("缺少歌曲 ID")
         if provider == "qq":
-            payload = await self._request(
-                provider, f"/getMusicPlay/{song_id}", {"quality": "best"}
-            )
-            data = self._data(payload)
-            url = self._extract_play_url(data)
+            # LX06 and other speakers do not support FLAC. Prefer MP3.
+            url = None
+            for quality in ("320", "128"):
+                payload = await self._request(
+                    provider, f"/getMusicPlay/{song_id}", {"quality": quality}
+                )
+                data = self._data(payload)
+                url = self._extract_play_url(data)
+                if url:
+                    break
         elif provider == "netease":
             # Prefer the maintained API Enhanced endpoint and its named quality levels.
             # Do not enable "unblock": playback must respect account and rights restrictions.
