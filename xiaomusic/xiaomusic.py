@@ -1105,13 +1105,27 @@ class XiaoMusic:
                 queue.update(playing=True, started=time.monotonic())
             queue["last_sync"] = time.monotonic()
         elif action in ("next", "previous"):
+            was_stopped = queue.get("stopped")
+            at_sentinel = queue.pop("at_sentinel", False)
             await send(
                 "player_play_operation",
                 {"action": "next" if action == "next" else "prev", "media": "app_ios"},
             )
-            target = queue["current_index"] + (1 if action == "next" else -1)
+            target = (
+                (0 if action == "next" else len(queue["songs"]) - 1)
+                if at_sentinel
+                else queue["current_index"] + (1 if action == "next" else -1)
+            )
             if 0 <= target < len(queue["songs"]):
                 self._platform_native_select(queue, target, 0)
+            if was_stopped:
+                queue.update(stopped=False, playing=True)
+                old_task = self._platform_queue_tasks.pop(did, None)
+                if old_task:
+                    old_task.cancel()
+                self._platform_queue_tasks[did] = asyncio.create_task(
+                    self._platform_native_monitor(did, queue)
+                )
             queue["last_sync"] = time.monotonic()
         elif action == "stop":
             await self._platform_transport(did, "pause")

@@ -299,6 +299,10 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         await self.p.sync_platform_position("d")
         self.assertTrue(queue["stopped"])
         self.mina.player_pause.assert_awaited_once_with("speaker")
+        await self.p.platform_control("d", "next")
+        self.assertFalse(queue["stopped"])
+        self.assertEqual(queue["current_index"], 0)
+        self.assertFalse(self.p._platform_queue_tasks["d"].done())
 
     async def test_native_seek_uses_confirmed_position(self):
         del self.p._platform_start_native_queue
