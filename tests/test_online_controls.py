@@ -318,6 +318,9 @@ class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             await player._get_audio_id("Title-With-Hyphen-Singer"), "correct"
         )
+        self.assertEqual(
+            mina.mina_request.await_args.args[1]["query"], "Title-With-Hyphen"
+        )
         self.assertEqual(await player._get_audio_id("Missing-Singer"), "fallback")
 
 

@@ -1032,33 +1032,30 @@ class XiaoMusicDevice:
         # 修复结束
 
         try:
-            params = {
-                "query": name,
-                "queryType": 1,
-                "offset": 0,
-                "count": 6,
-                "timestamp": int(time.time_ns() / 1000),
-            }
-            response = await self.auth_manager.mina_service.mina_request(
-                "/music/search", params
-            )
-            song_list = response.get("data", {}).get("songList", [])
+            target_song, separator, target_artist = name.rpartition("-")
+            if not separator:
+                target_song, target_artist = name, ""
+            target_song, target_artist = target_song.strip(), target_artist.strip()
+            first_artist = target_artist
+            for sep in [";", "；", ",", "，", "&", "、", "/"]:
+                first_artist = first_artist.replace(sep, "|")
+            first_artist = first_artist.split("|")[0].strip()
 
-            if song_list:
-                # 把传进来的 "歌名-歌手" 拆开
-                target_song = name
-                target_artist = ""
-                if "-" in name:
-                    parts = name.rsplit("-", 1)
-                    target_song = parts[0].strip()
-                    target_artist = parts[1].strip()
-                # 歌手如果有多个只取第一个去匹配
-                first_artist = target_artist
-                if first_artist:
-                    for sep in [";", "；", ",", "，", "&", "、", "/"]:
-                        first_artist = first_artist.replace(sep, "|")
-                    first_artist = first_artist.split("|")[0].strip()
-                # 歌名完全相等，歌手 in 包含
+            # 小米搜索把“歌名-歌手”当作整体时可能只返回歌手的其他歌。
+            # 先按歌名搜索，再用歌手过滤；未找到时才尝试完整关键词。
+            queries = [target_song] if target_song == name else [target_song, name]
+            for query in queries:
+                params = {
+                    "query": query,
+                    "queryType": 1,
+                    "offset": 0,
+                    "count": 12,
+                    "timestamp": time.time_ns() // 1000,
+                }
+                response = await self.auth_manager.mina_service.mina_request(
+                    "/music/search", params
+                )
+                song_list = response.get("data", {}).get("songList", [])
                 for song in song_list:
                     s_name = song.get("name", "")
                     s_artist = song.get("artist", {}).get("name", "")
@@ -1069,6 +1066,10 @@ class XiaoMusicDevice:
                         ):
                             audio_id = song.get("audioID") or audio_id
                             break
+                if audio_id != (
+                    self.config.use_music_audio_id or "1582971365183456177"
+                ):
+                    break
 
             self.log.debug(f"_get_audio_id. name: {name} 最终使用的 songId:{audio_id}")
 
