@@ -174,3 +174,6 @@ node_modules
 reference/
 .aone_copilot/
 .idea/
+
+# QQ Music device identity and encrypted login sessions
+/qq-music-auth/
