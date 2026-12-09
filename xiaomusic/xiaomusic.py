@@ -486,8 +486,15 @@ class XiaoMusic:
 
     async def _platform_play_queue_item(self, did):
         queue = self._platform_queues.get(did)
-        if not queue:
-            return
+        if not queue or queue.get("transitioning"):
+            return False
+        queue["transitioning"] = True
+        try:
+            return await self._platform_play_queue_item_impl(did, queue)
+        finally:
+            queue["transitioning"] = False
+
+    async def _platform_play_queue_item_impl(self, did, queue):
         songs = queue["songs"]
         while queue["index"] < len(songs):
             song = songs[queue["index"]]
@@ -532,7 +539,7 @@ class XiaoMusic:
                 )
                 if duration:
                     task = asyncio.create_task(
-                        self._platform_queue_wait(did, duration + 2)
+                        self._platform_queue_wait(did, max(0, duration - 0.5))
                     )
                     self._platform_queue_tasks[did] = task
                 return True
@@ -549,6 +556,17 @@ class XiaoMusic:
             await asyncio.sleep(seconds)
             queue = self._platform_queues.get(did)
             if not queue or not queue.get("playing"):
+                return
+            # Stop the speaker's one-item native loop before resolving the next
+            # stream. The actual online queue and its mode are managed here.
+            queue["transitioning"] = True
+            try:
+                await self._platform_transport(did, "pause")
+            except Exception as exc:
+                self.log.warning("切歌前暂停音箱失败：%s", exc)
+            finally:
+                queue["transitioning"] = False
+            if self._platform_queues.get(did) is not queue:
                 return
             mode = queue.get("mode", "sequence")
             if mode == "one":
@@ -595,6 +613,7 @@ class XiaoMusic:
             "active": True,
             "playing": queue.get("playing", False),
             "stopped": queue.get("stopped", False),
+            "transitioning": queue.get("transitioning", False),
             "mode": queue.get("mode", "sequence"),
             "provider": queue["provider"],
             "title": song.get("title", ""),
@@ -606,7 +625,12 @@ class XiaoMusic:
 
     async def sync_platform_position(self, did):
         queue = self._platform_queues.get(did)
-        if not queue or queue.get("stopped") or queue.get("syncing"):
+        if (
+            not queue
+            or queue.get("stopped")
+            or queue.get("syncing")
+            or queue.get("transitioning")
+        ):
             return
         now = time.monotonic()
         if now - queue.get("last_sync", 0) < 5:
@@ -624,6 +648,7 @@ class XiaoMusic:
                 self._platform_queues.get(did) is not queue
                 or queue.get("current") is not song
                 or queue.get("last_sync") != now
+                or queue.get("transitioning")
             ):
                 return
             reported = status.get("status")
@@ -636,10 +661,21 @@ class XiaoMusic:
                 if queue.get("playing") and did not in self._platform_queue_tasks:
                     self._platform_queue_tasks[did] = asyncio.create_task(
                         self._platform_queue_wait(
-                            did, max(0, queue["duration"] - queue.get("elapsed", 0)) + 2
+                            did,
+                            max(0, queue["duration"] - queue.get("elapsed", 0) - 0.5),
                         )
                     )
             old_offset = self.platform_playback_status(did)["offset"]
+            if (
+                queue.get("playing")
+                and queue.get("duration", 0) > 0
+                and old_offset >= queue["duration"] - 3
+                and (
+                    reported == 0
+                    or (isinstance(position, (int, float)) and position < 10000)
+                )
+            ):
+                return
             if (
                 isinstance(position, (int, float))
                 and 0 <= position / 1000 <= queue.get("duration", 0) + 5
@@ -656,7 +692,7 @@ class XiaoMusic:
                 queue.update(playing=True, started=time.monotonic())
                 self._platform_queue_tasks[did] = asyncio.create_task(
                     self._platform_queue_wait(
-                        did, max(0, queue["duration"] - queue["elapsed"]) + 2
+                        did, max(0, queue["duration"] - queue["elapsed"] - 0.5)
                     )
                 )
             elif (
@@ -669,7 +705,7 @@ class XiaoMusic:
                     task.cancel()
                 self._platform_queue_tasks[did] = asyncio.create_task(
                     self._platform_queue_wait(
-                        did, max(0, queue["duration"] - queue["elapsed"]) + 2
+                        did, max(0, queue["duration"] - queue["elapsed"] - 0.5)
                     )
                 )
         except Exception as exc:
@@ -700,6 +736,8 @@ class XiaoMusic:
         queue = self._platform_queues.get(did)
         if not queue:
             raise ValueError("请先选择在线歌曲或歌单播放")
+        if queue.get("transitioning"):
+            raise ValueError("正在切换歌曲，请稍候")
         if action == "mode":
             if mode not in ("sequence", "all", "one", "single", "random"):
                 raise ValueError("不支持的播放模式")
@@ -751,7 +789,7 @@ class XiaoMusic:
             if queue.get("playing"):
                 self._platform_queue_tasks[did] = asyncio.create_task(
                     self._platform_queue_wait(
-                        did, max(0, queue["duration"] - target) + 2
+                        did, max(0, queue["duration"] - target - 0.5)
                     )
                 )
         elif action == "toggle":
@@ -773,7 +811,7 @@ class XiaoMusic:
                 )
                 remaining = max(0, queue.get("duration", 0) - queue.get("elapsed", 0))
                 self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(did, remaining + 2)
+                    self._platform_queue_wait(did, max(0, remaining - 0.5))
                 )
         elif action in ("next", "previous"):
             task = self._platform_queue_tasks.pop(did, None)

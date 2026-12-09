@@ -1528,7 +1528,7 @@ function startWebSocket(did, token) {
       $("#playPauseIcon").text(isPlaying ? "pause_circle_outline" : "play_circle_outline");
 
       $("#playering-music").text(
-        isPlaying ? `【播放中】 ${cur_music}` : (online.active && !online.stopped ? `【已暂停】 ${cur_music}` : `【空闲中】 ${cur_music}`),
+        online.transitioning ? "【正在切歌】" : (isPlaying ? `【播放中】 ${cur_music}` : (online.active && !online.stopped ? `【已暂停】 ${cur_music}` : `【空闲中】 ${cur_music}`)),
       );
 
       offset = data.offset || 0;

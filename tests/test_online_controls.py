@@ -38,6 +38,7 @@ methods = {
     "platform_playlist_play",
     "platform_play_songs",
     "_platform_play_queue_item",
+    "_platform_play_queue_item_impl",
     "_platform_queue_wait",
     "cancel_platform_queue",
     "platform_playback_status",
@@ -187,6 +188,47 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.p._platform_queues["d"]["last_sync"] = 0
         await self.p.sync_platform_position("d")
         self.assertGreaterEqual(self.p.platform_playback_status("d")["offset"], 25)
+
+    async def test_position_poll_does_not_cancel_song_transition(self):
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        self.p._platform_queues["d"]["last_sync"] = 0
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_play(**kwargs):
+            entered.set()
+            await release.wait()
+            return [{"code": 0}]
+
+        self.p.play_url = AsyncMock(side_effect=slow_play)
+        changing = asyncio.create_task(self.p.platform_control("d", "next"))
+        await entered.wait()
+        await self.p.sync_platform_position("d")
+        self.device.get_player_status.assert_not_awaited()
+        release.set()
+        await changing
+        self.assertEqual(self.p.platform_playback_status("d")["title"], "Second")
+
+    async def test_position_reset_near_end_does_not_cancel_automatic_next(self):
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        queue = self.p._platform_queues["d"]
+        queue.update(last_sync=0, started=time.monotonic() - 99, elapsed=0)
+        self.device.get_player_status.return_value = {
+            "status": 2,
+            "play_song_detail": {"position": 0},
+        }
+        timer = self.p._platform_queue_tasks["d"]
+        await self.p.sync_platform_position("d")
+        self.assertTrue(queue["playing"])
+        self.assertIs(self.p._platform_queue_tasks["d"], timer)
+        self.assertGreater(self.p.platform_playback_status("d")["offset"], 98)
+
+    async def test_auto_next_pauses_native_loop_before_switch(self):
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        self.p._platform_queue_tasks.pop("d").cancel()
+        await self.p._platform_queue_wait("d", 0)
+        self.mina.player_pause.assert_awaited_once_with("speaker")
+        self.assertEqual(self.p.platform_playback_status("d")["title"], "Second")
 
     async def test_missing_metadata_is_loaded_for_old_clients(self):
         await self.p.platform_play_songs("d", "netease", [{"id": "1"}])
