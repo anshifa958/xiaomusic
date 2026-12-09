@@ -1,6 +1,8 @@
 services:
   xiaomusic:
-    image: ghcr.io/anshifa958/xiaomusic:latest
+    build:
+      context: ./docker/unified
+    image: xiaomusic-unified:local
     container_name: xiaomusic
     restart: unless-stopped
     platform: linux/amd64
@@ -8,59 +10,14 @@ services:
       - "58090:8090"
     environment:
       TZ: Asia/Shanghai
-      XIAOMUSIC_QQ_API_URL: http://qq-music-api:3200
-      XIAOMUSIC_NETEASE_API_URL: http://netease-api:3000
       XIAOMUSIC_CONF_PATH: /app/conf
+      QQ_SESSION_SECRET: ${QQ_SESSION_SECRET:-}
     volumes:
       - ./conf:/app/conf
+      - ./music:/app/music
+      - ./qq-music-auth:/app/qq-auth
       - ./xiaomusic/static/platforms.html:/app/xiaomusic/static/platforms.html:ro
+      - ./xiaomusic/static/default/index.html:/app/xiaomusic/static/default/index.html:ro
       - ./xiaomusic/platform_music.py:/app/xiaomusic/platform_music.py:ro
       - ./xiaomusic/api/routers/platform.py:/app/xiaomusic/api/routers/platform.py:ro
       - ./xiaomusic/xiaomusic.py:/app/xiaomusic/xiaomusic.py:ro
-      - ./music:/app/music
-    depends_on:
-      qq-music-api:
-        condition: service_started
-      netease-api:
-        condition: service_started
-    networks:
-      - music-net
-
-  qq-music-api:
-    build:
-      context: .
-      dockerfile: docker/qq-music-api/Dockerfile
-    image: xiaomusic-qq-music-api:3.3.9
-    container_name: qq-music-api
-    restart: unless-stopped
-    platform: linux/amd64
-    environment:
-      NODE_ENV: production
-      PORT: 3200
-      QQ_SESSION_SECRET: ${QQ_SESSION_SECRET:-}
-      QQ_AUTH_STATE_PATH: /app/.auth-state/qq-device.json
-      QQ_AUTH_SESSION_PATH: /app/.auth-state/qq-sessions.json
-    volumes:
-      - ./qq-music-auth:/app/.auth-state
-    expose:
-      - "3200"
-    networks:
-      - music-net
-
-  netease-api:
-    build:
-      context: ./docker/netease-api
-      dockerfile: Dockerfile
-    image: xiaomusic-netease-api:4.42.0
-    container_name: netease-api
-    restart: unless-stopped
-    platform: linux/amd64
-    expose:
-      - "3000"
-    networks:
-      - music-net
-
-
-networks:
-  music-net:
-    name: music-net

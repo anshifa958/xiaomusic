@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> 本分支的单容器部署、在线音乐和音箱控制入口请以 [在线音乐平台部署说明](docs/online-platforms.md) 为准；下方上游示例仅作参考。
+
 # XiaoMusic: 无限听歌，解放小爱音箱
 
 > [!IMPORTANT]

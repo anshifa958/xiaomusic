@@ -23,6 +23,14 @@
 
     <!-- umami -->
     <!-- <script async defer src="https://umami.hanxi.cc/script.js" data-website-id="7bfb0890-4115-4260-8892-b391513e7e99"></script> -->
+<style>
+  label[for="music_list"], #music_list, label[for="music_name"], #music_name,
+  .mode-controls [onclick="addToFavorites()"], .mode-controls [onclick="toggleSearch()"],
+  .mode-controls [onclick="toggleTimer()"], .mode-controls [onclick="goOnlineSearch()"] { display: none !important; }
+  .integrated-online { width: calc(100% - 40px); max-width: 1200px; margin: 0 auto 20px; box-sizing: border-box; }
+  .integrated-online iframe { display: block; width: 100%; min-height: 720px; border: 0; background: transparent; }
+  @media (max-width: 600px) { .integrated-online { width: calc(100% - 20px); } }
+</style>
 </head>
 
 <body class="index_page">
@@ -166,6 +174,45 @@
             </div>
         </div>
     </div>
+
+    <section class="integrated-online" aria-label="在线音乐">
+        <iframe id="integrated-online-frame" src="/platforms" title="在线音乐"></iframe>
+        <noscript><a href="/platforms">打开在线音乐</a></noscript>
+    </section>
+    <script>
+      (() => {
+        const frame = document.getElementById("integrated-online-frame");
+        frame.addEventListener("load", () => {
+          try {
+            const doc = frame.contentDocument;
+            const parentDevice = document.getElementById("did");
+            const onlineDevice = doc.getElementById("device");
+            const syncSelection = (source, target, notify) => {
+              if (!source || !target || !source.value || target.value === source.value) return;
+              if (Array.from(target.options).some(option => option.value === source.value)) {
+                target.value = source.value;
+                if (notify) target.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+            };
+            const resize = () => {
+              if (doc.body) frame.style.height = Math.max(720, doc.body.scrollHeight + 60) + "px";
+            };
+            if (parentDevice && onlineDevice) {
+              parentDevice.addEventListener("change", () => syncSelection(parentDevice, onlineDevice, false));
+              onlineDevice.addEventListener("change", () => syncSelection(onlineDevice, parentDevice, true));
+              new MutationObserver(() => syncSelection(parentDevice, onlineDevice, false))
+                .observe(onlineDevice, { childList: true });
+              syncSelection(parentDevice, onlineDevice, false);
+            }
+            if (window.ResizeObserver && doc.body) new ResizeObserver(resize).observe(doc.body);
+            new MutationObserver(resize).observe(doc.body, { childList: true, subtree: true });
+            resize();
+          } catch (_) {
+            frame.style.height = "1200px";
+          }
+        });
+      })();
+    </script>
 
     <!-- 弹窗遮罩层 -->
     <div class="component-overlay" id="component-overlay" onclick="closeAllDialogs()"></div>

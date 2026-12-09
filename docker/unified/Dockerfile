@@ -1,0 +1,23 @@
+# The two API build stages mirror the versions in this project's original Dockerfiles.
+FROM node:24-alpine AS qq
+WORKDIR /app
+RUN npm install --omit=dev --no-audit --no-fund @yakult-green-tea/qq-music-api@3.3.9 \
+    && mkdir -p /app/.auth-state \
+    && chown -R node:node /app
+
+FROM node:lts-alpine AS netease
+RUN apk add --no-cache git tini \
+    && npm install --global pnpm@9
+ENV NODE_ENV=production
+RUN mkdir -p /app && chown node:node /app
+USER node
+WORKDIR /app
+RUN git clone --depth 1 --branch v4.42.0 https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced.git /app
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+
+FROM ghcr.io/anshifa958/xiaomusic:latest
+COPY --from=qq /app/node_modules /opt/xiaomusic-qq/node_modules
+COPY --from=netease /app /opt/xiaomusic-netease
+COPY supervisor.py /opt/xiaomusic-supervisor.py
+WORKDIR /app
+ENTRYPOINT ["/app/.venv/bin/python3", "/opt/xiaomusic-supervisor.py"]
