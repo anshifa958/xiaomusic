@@ -28,12 +28,6 @@ def default_key_word_dict():
         "单曲播放": "set_play_type_sin",
         "顺序播放": "set_play_type_seq",
         "分钟后关机": "stop_after_minute",
-        "刷新列表": "gen_music_list",
-        "加入收藏": "add_to_favorites",
-        "收藏歌曲": "add_to_favorites",
-        "取消收藏": "del_from_favorites",
-        "播放列表第": "play_music_list_index",
-        "删除歌曲": "cmd_del_music",
     }
 
 
@@ -62,13 +56,6 @@ def default_key_match_order():
         "单曲播放",
         "顺序播放",
         "关机",
-        "刷新列表",
-        "播放列表第",
-        "播放列表",
-        "加入收藏",
-        "收藏歌曲",
-        "取消收藏",
-        "删除歌曲",
     ]
 
 

@@ -403,96 +403,24 @@ function webPlay() {
   loadAndPlayMusic(music_name);
 }
 
-function play() {
-  var did = $("#did").val();
-  if (did == "web_device") {
-    webPlay();
-  } else {
-    playOnDevice();
-  }
-}
-
-function playOnDevice() {
-  console.log("playOnDevice");
-  var music_list = $("#music_list").val();
-  var music_name = $("#music_name").val();
-  if (no_warning) {
-    do_play_music_list(music_list, music_name);
-    return;
-  }
-  $.get(`/musicinfo?name=${music_name}`, function (data, status) {
-    console.log(data);
-    if (data.ret == "OK") {
-      console.log(
-        "%cmd.js:42 validHost(data.url) ",
-        "color: #007acc;",
-        validHost(data.url),
-      );
-      validHost(data.url) && do_play_music_list(music_list, music_name);
-    }
-  });
-}
-function stopPlay() {
-  var did = $("#did").val();
-
-  if (did == "web_device") {
-    // 本机播放：停止播放
-    const audioElement = document.getElementById("audio");
-    audioElement.pause();
-    audioElement.currentTime = 0;
-    // 更新 UI
-    updateWebPlayingUI();
-
-    console.log("本机停止播放");
-  } else {
-    // 设备播放：调用后端接口
-    $.ajax({
-      type: "POST",
-      url: "/device/stop",
-      contentType: "application/json; charset=utf-8",
-      data: JSON.stringify({
-        did: did,
-      }),
-      success: () => {
-        console.log("stop play succ");
-      },
-      error: () => {
-        console.log("stop play failed");
-      },
+async function onlineControl(action, mode, position) {
+  const did = $("#did").val();
+  if (!did) { alert("请先选择小爱音箱"); return; }
+  try {
+    const response = await fetch("/api/platform/control", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({did, action, mode, position}),
     });
-  }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || "控制失败");
+  } catch (e) { alert(e.message); }
 }
 
-function prevTrack() {
-  var did = $("#did").val();
-  audioElement = document.getElementById("audio");
-  audioElement.removeAttribute('src')
-  audioElement.pause();
-  if (did == "web_device") {
-    // 本机播放：播放上一首
-    webPlayPrevious();
-  } else {
-    // 设备播放：发送命令
-    sendcmd("上一首");
-    show_now_player_music_name();
-  }
-}
+function play() { return onlineControl("toggle"); }
 
-function nextTrack() {
-  var did = $("#did").val();
-  audioElement = document.getElementById("audio");
-  audioElement.removeAttribute('src')
-  audioElement.pause();
-  if (did == "web_device") {
-    // 本机播放：播放下一首
-    webPlayNext();
-  } else {
-    // 设备播放：发送命令
-    sendcmd("下一首");
-
-    show_now_player_music_name();
-  }
-}
+function stopPlay() { return onlineControl("stop"); }
+function prevTrack() { return onlineControl("previous"); }
+function nextTrack() { return onlineControl("next"); }
 
 //获取当前正在播放的歌曲显示到歌曲选择列表
 function show_now_player_music_name(){
@@ -600,47 +528,10 @@ function webPlayNext() {
 }
 
 function togglePlayMode(isSend = true) {
-  var did = $("#did").val();
-  const modeBtnIcon = $("#modeBtn .material-icons");
-
-  if (did == "web_device") {
-    // 本机播放：使用 localStorage 管理播放模式
-    let currentMode = WebPlayer.getPlayMode();
-
-    // 切换到下一个模式
-    const nextMode = (currentMode + 1) % Object.keys(playModes).length;
-    WebPlayer.setPlayMode(nextMode);
-
-    // 更新图标和提示（显示新的模式）
-    modeBtnIcon.text(playModes[nextMode].icon);
-    $("#modeBtn .tooltip").text(playModes[nextMode].cmd);
-
-    console.log(`播放模式已切换为: ${nextMode} ${playModes[nextMode].cmd}`);
-
-    // 更新 audio 元素的 loop 属性
-    const audioElement = document.getElementById("audio");
-    if (nextMode === 0) {
-      // 单曲循环
-      audioElement.loop = true;
-    } else {
-      audioElement.loop = false;
-    }
-
-    announceToScreenReader(`播放模式已切换为${playModes[nextMode].cmd}`);
-  } else {
-    // 设备播放：使用原有逻辑
-    if (playModeIndex === "") {
-      playModeIndex = 2;
-    }
-    modeBtnIcon.text(playModes[playModeIndex].icon);
-    $("#modeBtn .tooltip").text(playModes[playModeIndex].cmd);
-
-    isSend && sendcmd(playModes[playModeIndex].cmd);
-    console.log(
-      `当前播放模式: ${playModeIndex} ${playModes[playModeIndex].cmd}`,
-    );
-    playModeIndex = (playModeIndex + 1) % Object.keys(playModes).length;
-  }
+  if (!isSend) return;
+  const modes = ["sequence", "all", "one", "single", "random"];
+  const index = modes.indexOf(window.onlinePlayMode || "sequence");
+  return onlineControl("mode", modes[(index + 1) % modes.length]);
 }
 
 // 调用后端接口将歌曲加入指定歌单
@@ -796,14 +687,14 @@ var duration = 0;
 let no_warning = localStorage.getItem("no-warning");
 
 // 全局 did 变量初始化，默认为本机播放
-var did = localStorage.getItem("cur_did") || "web_device";
+var did = localStorage.getItem("cur_did") || "";
 
 // 拉取现有配置
 $.get("/getsetting", function (data, status) {
   console.log(data, status);
   localStorage.setItem("mi_did", data.mi_did);
 
-  did = localStorage.getItem("cur_did") || "web_device";
+  did = localStorage.getItem("cur_did") || "";
   var dids = [];
   if (data.mi_did != null) {
     dids = data.mi_did.split(",");
@@ -812,14 +703,14 @@ $.get("/getsetting", function (data, status) {
   console.log("dids", dids);
 
   // 如果当前 did 不是 web_device，且配置了设备列表，但 did 不在列表中，则使用第一个设备
-  if (did != "web_device" && dids.length > 0 && !dids.includes(did)) {
+  if (dids.length > 0 && (!did || did === "web_device" || !dids.includes(did))) {
     did = dids[0];
     localStorage.setItem("cur_did", did);
   }
 
   // 如果 did 仍然为空或未设置，默认使用 web_device
   if (!did || did === "") {
-    did = "web_device";
+    did = dids[0] || "";
     localStorage.setItem("cur_did", did);
   }
 
@@ -859,10 +750,6 @@ $.get("/getsetting", function (data, status) {
   });
 
   // 添加本机选项
-  deviceOptions.push({
-    value: "web_device",
-    text: "本机",
-  });
   // 批量填充设备选项
   fillSelectOptions(
     "#did",
@@ -1634,9 +1521,14 @@ function startWebSocket(did, token) {
 
       isPlaying = data.is_playing;
       let cur_music = data.cur_music || "";
+      const online = data.online || {};
+      window.onlinePlayMode = online.mode || "sequence";
+      const icons = {sequence:"playlist_play", all:"repeat", one:"repeat_one", single:"filter_1", random:"shuffle"};
+      $("#modeBtn .material-icons").text(icons[window.onlinePlayMode]);
+      $("#playPauseIcon").text(isPlaying ? "pause_circle_outline" : "play_circle_outline");
 
       $("#playering-music").text(
-        isPlaying ? `【播放中】 ${cur_music}` : `【空闲中】 ${cur_music}`,
+        isPlaying ? `【播放中】 ${cur_music}` : (online.active && !online.stopped ? `【已暂停】 ${cur_music}` : `【空闲中】 ${cur_music}`),
       );
 
       offset = data.offset || 0;
@@ -1678,6 +1570,7 @@ function startWebSocket(did, token) {
 
 // 每秒更新播放进度
 function updateProgressUI() {
+  if (typeof seeking !== "undefined" && seeking) return;
   const progressPercent = duration > 0 ? (offset / duration) * 100 : 0;
   $("#progress").val(progressPercent);
   $("#current-time").text(formatTime(offset));

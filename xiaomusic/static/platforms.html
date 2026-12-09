@@ -105,14 +105,14 @@ async function searchSongs() {
       const artist=document.createElement('small');artist.textContent=(song.artist||'未知歌手')+' · '+(typeof song.album==='object' ? (song.album?.name||song.album?.title||'') : (song.album||''));
       info.append(title,document.createElement('br'),artist);row.appendChild(info);
       const play=document.createElement('button');play.textContent='播放到小爱';
-      play.onclick=()=>playSong(provider,song.id);row.appendChild(play);root.appendChild(row);
+      play.onclick=()=>playSong(provider,song);row.appendChild(play);root.appendChild(row);
     }
     if(!data.data?.length)root.textContent='没有找到歌曲';
   } catch(e) {root.textContent='搜索失败：'+e.message;}
 }
-async function playSong(provider,songId) {
+async function playSong(provider,song) {
   const did=document.getElementById('device').value;
-  try { await api('/api/platform/play',{method:'POST',body:JSON.stringify({provider,song_id:songId,did})}); }
+  try { await api('/api/platform/play',{method:'POST',body:JSON.stringify({provider,song_id:song.id,title:song.title,artist:song.artist,duration:song.duration,did})}); }
   catch(e) { alert('播放失败：'+e.message); }
 }
 async function loadDevices() {

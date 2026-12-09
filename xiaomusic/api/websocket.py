@@ -70,10 +70,17 @@ async def ws_playingmusic(websocket: WebSocket):
 
         # 开始推送状态
         while True:
+            await xiaomusic.sync_platform_position(did)
+            online = xiaomusic.platform_playback_status(did)
             is_playing = xiaomusic.isplaying(did)
             cur_music = xiaomusic.playingmusic(did)
             cur_playlist = xiaomusic.get_cur_play_list(did)
             offset, duration = xiaomusic.get_offset_duration(did)
+            if online["active"]:
+                is_playing = online["playing"]
+                cur_music = online["title"]
+                cur_playlist = online.get("playlist", "")
+                offset, duration = online["offset"], online["duration"]
 
             await websocket.send_text(
                 json.dumps(
@@ -84,6 +91,7 @@ async def ws_playingmusic(websocket: WebSocket):
                         "cur_playlist": cur_playlist,
                         "offset": offset,
                         "duration": duration,
+                        "online": online,
                     }
                 )
             )

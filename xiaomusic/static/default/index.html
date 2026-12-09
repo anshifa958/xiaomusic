@@ -79,11 +79,8 @@
 
         <div id="device-audio" class="audio-section">
             <!-- 新增：进度条点击快进 -->
-            <progress class="progress" id="progress" value="0" max="100" role="progressbar" aria-label="播放进度"
-                      aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="未播放"
-                      onclick="seekTo(event)">
-
-            </progress>
+            <input class="progress" type="range" id="progress" value="0" min="0" max="100" step="0.1" aria-label="播放进度"
+                   aria-valuetext="未播放" oninput="previewSeek(this.value)" onchange="seekTo(this.value)">
             <div class="time-info">
                 <span class="current-time" id="current-time">0:00</span>
                 <div class="current-song" id="playering-music">当前播放歌曲：无</div>
@@ -319,7 +316,7 @@
     <!-- 屏幕阅读器状态通知区域 -->
     <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="./md.js?version=1780982533">
+    <script src="./md.js?version=online-controls-1">
     </script>
     <script>
         function goOnlineSearch() {
@@ -363,13 +360,16 @@
         }
 
         // 进度条点击跳转
-        function seekTo(e) {
-            const progress = document.getElementById('progress');
-            const audio = document.getElementById('audio');
-            if (!audio.duration) return;
-
-            const percent = e.offsetX / progress.offsetWidth;
-            audio.currentTime = percent * audio.duration;
+        let seeking = false;
+        function previewSeek(value) {
+            seeking = true;
+            if (duration > 0) document.getElementById('current-time').textContent = formatTime(duration * Number(value) / 100);
+        }
+        async function seekTo(value) {
+            try {
+                if (duration > 0) await onlineControl('seek', undefined, duration * Number(value) / 100);
+                else showToast('请先播放在线歌曲');
+            } finally { seeking = false; }
         }
 
 

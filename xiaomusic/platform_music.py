@@ -387,6 +387,33 @@ class PlatformMusicService:
                 )
         return {"success": True, "provider": provider, "total": total, "data": songs}
 
+    async def daily_recommendations(self):
+        payload = await self._request(
+            "netease", "/recommend/songs", {"timestamp": int(time.time() * 1000)}
+        )
+        data = self._data(payload)
+        items = data.get("dailySongs", []) if isinstance(data, dict) else []
+        songs = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            album = item.get("al") or item.get("album") or {}
+            songs.append(
+                {
+                    "id": str(item["id"]),
+                    "title": item.get("name", ""),
+                    "artist": self._format_artists(
+                        item.get("ar") or item.get("artists") or []
+                    ),
+                    "cover": album.get("picUrl", "") if isinstance(album, dict) else "",
+                    "duration": item.get("dt", item.get("duration", 0)),
+                    "provider": "netease",
+                }
+            )
+        if not songs:
+            raise RuntimeError("网易云未返回每日推荐，请确认账号已登录")
+        return songs
+
     async def get_play_url(self, provider, song_id):
         if not song_id:
             raise ValueError("缺少歌曲 ID")

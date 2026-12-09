@@ -35,6 +35,41 @@ class CommandHandler:
         self.last_cmd = ""
 
     @staticmethod
+    def is_daily_recommendation_request(query):
+        text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
+        text = re.sub(r"[。！!？?，,\s]+$", "", text)
+        return text in {
+            "播放",
+            "播放音乐",
+            "放音乐",
+            "播放歌曲",
+            "播放一首歌",
+            "放歌",
+            "放首歌",
+            "放一首",
+            "来首歌",
+            "来一首",
+            "来一首歌",
+            "来点音乐",
+            "播放每日推荐",
+            "播放推荐歌曲",
+            "播放网易云音乐",
+            "放网易云音乐",
+        }
+
+    @staticmethod
+    def extract_platform_voice_artist_keyword(query):
+        text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
+        match = re.match(
+            r"^(?:请)?(?:播放|放一下|放|来点)\s*(?:歌手\s*(.+?)|(.+?)\s*的(?:歌曲|音乐|歌))\s*[。！!？?，,]*$",
+            text,
+        )
+        if not match:
+            return None
+        artist = (match.group(1) or match.group(2)).strip()
+        return re.sub(r"的(?:歌曲|音乐|歌)$", "", artist).strip()
+
+    @staticmethod
     def extract_platform_voice_play_keyword(query):
         """Extract a song query from a natural voice-play request."""
         text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
@@ -45,6 +80,10 @@ class CommandHandler:
         if not match:
             return None
         keyword = match.group(1).strip()
+        for prefix in ("歌曲", "音乐"):
+            if keyword.startswith(prefix) and len(keyword) > len(prefix):
+                keyword = keyword[len(prefix) :].strip()
+                break
         if not keyword or keyword.startswith(
             ("列表", "歌单", "歌手", "下一首", "上一首", "第")
         ):
@@ -53,15 +92,15 @@ class CommandHandler:
 
     @staticmethod
     def extract_platform_voice_playlist_keyword(query):
-        text = re.sub(r"^小爱同学[，,。\\s]*", "", str(query or "").strip())
+        text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
         patterns = (
-            r"^(?:请)?播放(?:我的)?歌单\\s*(.+?)\\s*[。！!？?，,]*$",
-            r"^(?:请)?播放\\s*(.+?)\\s*歌单[。！!？?，,]*$",
+            r"^(?:请)?播放((?:(?:网易云音乐|网易云|QQ音乐|qq音乐)\s*)?)(?:我的)?歌单\s*(.+?)\s*[。！!？?，,]*$",
+            r"^(?:请)?播放\s*(.+?)\s*歌单[。！!？?，,]*$",
         )
         for pattern in patterns:
             match = re.match(pattern, text)
             if match:
-                return match.group(1).strip()
+                return "".join(g or "" for g in match.groups()).strip()
         return None
 
     async def do_check_cmd(self, did="", query="", ctrl_panel=True, **kwargs):
@@ -87,33 +126,53 @@ class CommandHandler:
             device = self.xiaomusic.device_manager.devices[did]
             # 自然语音点歌优先走 QQ 音乐，无法播放时回退网易云。
             # 控制面板命令仍保持原有行为。
+            daily = not ctrl_panel and self.is_daily_recommendation_request(query)
             voice_playlist = (
                 self.extract_platform_voice_playlist_keyword(query)
                 if not ctrl_panel
                 else None
             )
-            voice_song = (
-                self.extract_platform_voice_play_keyword(query)
-                if not ctrl_panel and not voice_playlist
+            voice_artist = (
+                self.extract_platform_voice_artist_keyword(query)
+                if not ctrl_panel and not daily and not voice_playlist
                 else None
             )
-            if voice_playlist:
+            voice_song = (
+                self.extract_platform_voice_play_keyword(query)
+                if not ctrl_panel
+                and not daily
+                and not voice_playlist
+                and not voice_artist
+                else None
+            )
+            if daily:
+                opvalue, oparg = "platform_daily_play", ""
+            elif voice_playlist:
                 opvalue, oparg = "platform_voice_playlist_play", voice_playlist
+            elif voice_artist:
+                opvalue, oparg = "platform_voice_artist_play", voice_artist
             elif voice_song:
                 opvalue, oparg = "platform_voice_play", voice_song
             else:
                 opvalue, oparg = self.match_cmd(device, query, ctrl_panel)
                 # 在线音乐模式不允许语音命令回落到本地曲库播放入口。
-                if not ctrl_panel and opvalue in {
+                if opvalue in {
                     "play",
                     "playlocal",
                     "search_play",
                     "search_playlocal",
+                    "singer_play",
+                    "online_play",
                     "play_music_list",
                     "play_music_list_index",
+                    "select_index",
+                    "gen_music_list",
+                    "add_to_favorites",
+                    "del_from_favorites",
+                    "cmd_del_music",
                 }:
                     self.log.info("在线音乐模式已拦截本地曲库语音命令：%s", query)
-                    opvalue, oparg = None, None
+                    return
             if not opvalue:
                 # 未匹配到命令，等待后检查是否需要重播
                 await asyncio.sleep(1)
@@ -121,7 +180,16 @@ class CommandHandler:
                 return
 
             # 执行命令前先停止小爱，避免播放"不支持"提示
-            await device.group_force_stop_xiaoai()
+            if opvalue not in {
+                "play_next",
+                "play_prev",
+                "set_play_type_one",
+                "set_play_type_all",
+                "set_play_type_rnd",
+                "set_play_type_sin",
+                "set_play_type_seq",
+            }:
+                await device.group_force_stop_xiaoai()
 
             # 执行命令
             func = getattr(self.xiaomusic, opvalue)

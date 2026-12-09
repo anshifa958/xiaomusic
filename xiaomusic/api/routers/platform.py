@@ -106,9 +106,27 @@ async def platform_play(data: dict):
     if not did or not xiaomusic.did_exist(did):
         raise HTTPException(status_code=400, detail="请选择有效的小爱音箱")
     try:
-        url = await platform_music_service.get_play_url(provider, str(song_id))
-        if provider == "qq":
-            url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
-        return await xiaomusic.play_url(did=did, arg1=url)
+        song = {
+            "id": str(song_id),
+            "title": str(data.get("title", "")),
+            "artist": str(data.get("artist", "")),
+            "duration": data.get("duration", 0),
+        }
+        return await xiaomusic.platform_play_songs(did, provider, [song])
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.post("/api/platform/control")
+async def platform_control(data: dict):
+    did = data.get("did", "")
+    if not did or not xiaomusic.did_exist(did):
+        raise HTTPException(status_code=400, detail="请选择有效的小爱音箱")
+    try:
+        return await xiaomusic.platform_control(
+            did, data.get("action", ""), data.get("mode"), data.get("position")
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         _raise_api_error(exc)
