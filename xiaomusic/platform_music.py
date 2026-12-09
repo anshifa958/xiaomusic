@@ -11,7 +11,7 @@ import json
 import os
 import time
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 import aiohttp
 import qrcode
@@ -386,6 +386,41 @@ class PlatformMusicService:
                     }
                 )
         return {"success": True, "provider": provider, "total": total, "data": songs}
+
+    async def song_detail(self, provider, song_id):
+        if not song_id:
+            raise ValueError("缺少歌曲 ID")
+        if provider == "netease":
+            payload = await self._request(
+                "netease", "/song/detail", {"ids": str(song_id)}
+            )
+            songs = payload.get("songs", []) if isinstance(payload, dict) else []
+            if not songs:
+                raise RuntimeError("网易云没有返回歌曲详情")
+            item = songs[0]
+            artists = item.get("ar") or item.get("artists") or []
+            duration = item.get("dt", item.get("duration", 0))
+        elif provider == "qq":
+            payload = await self._request(
+                "qq", f"/getSongInfo/{quote(str(song_id), safe='')}"
+            )
+            data = payload.get("response", {}).get("songinfo", {}).get("data", {})
+            item = data.get("track_info", {}) if isinstance(data, dict) else {}
+            if not item:
+                raise RuntimeError("QQ 音乐没有返回歌曲详情")
+            artists = (
+                item.get("singer") or item.get("singerName") or item.get("artist") or []
+            )
+            duration = item.get("interval") or item.get("duration") or 0
+        else:
+            raise ValueError("不支持的音乐平台")
+        return {
+            "id": str(song_id),
+            "title": item.get("name") or item.get("title") or "",
+            "artist": self._format_artists(artists),
+            "duration": duration,
+            "provider": provider,
+        }
 
     async def daily_recommendations(self):
         payload = await self._request(

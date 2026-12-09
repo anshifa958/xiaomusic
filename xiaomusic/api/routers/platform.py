@@ -18,7 +18,7 @@ def _raise_api_error(exc):
 @router.get("/platforms")
 async def platform_page():
     page = Path(__file__).resolve().parents[2] / "static" / "platforms.html"
-    return FileResponse(page)
+    return FileResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/platform/{provider}/status")

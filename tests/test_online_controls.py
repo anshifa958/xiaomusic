@@ -54,6 +54,14 @@ methods = {
 service = SimpleNamespace(
     get_play_url=AsyncMock(return_value="https://example.org/audio"),
     daily_recommendations=AsyncMock(),
+    song_detail=AsyncMock(
+        return_value={
+            "id": "1",
+            "title": "First",
+            "artist": "Singer",
+            "duration": 100000,
+        }
+    ),
 )
 ns = {
     "asyncio": asyncio,
@@ -77,8 +85,8 @@ Parser = extract_class(
 Recommendations = extract_class(
     "xiaomusic/platform_music.py",
     "PlatformMusicService",
-    {"_data", "_format_artists", "daily_recommendations"},
-    {"time": time},
+    {"_data", "_format_artists", "daily_recommendations", "song_detail"},
+    {"time": time, "quote": __import__("urllib.parse", fromlist=["quote"]).quote},
 )
 
 
@@ -177,6 +185,12 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         await self.p.sync_platform_position("d")
         self.assertGreaterEqual(self.p.platform_playback_status("d")["offset"], 25)
 
+    async def test_missing_metadata_is_loaded_for_old_clients(self):
+        await self.p.platform_play_songs("d", "netease", [{"id": "1"}])
+        status = self.p.platform_playback_status("d")
+        self.assertEqual((status["title"], status["duration"]), ("First", 100))
+        self.assertEqual(self.p.play_url.await_args.kwargs["name"], "First-Singer")
+
 
 class VoiceParserTests(unittest.TestCase):
     def test_defaults_and_explicit_requests(self):
@@ -202,6 +216,36 @@ class VoiceParserTests(unittest.TestCase):
 
 
 class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_metadata_for_both_providers(self):
+        client = Recommendations()
+        client._request = AsyncMock(
+            return_value={
+                "songs": [{"name": "Song", "ar": [{"name": "Artist"}], "dt": 123000}]
+            }
+        )
+        song = await client.song_detail("netease", "42")
+        self.assertEqual(
+            (song["title"], song["artist"], song["duration"]),
+            ("Song", "Artist", 123000),
+        )
+        client._request.return_value = {
+            "response": {
+                "songinfo": {
+                    "data": {
+                        "track_info": {
+                            "name": "Song",
+                            "singer": [{"name": "Artist"}],
+                            "interval": 123,
+                        }
+                    }
+                }
+            }
+        }
+        song = await client.song_detail("qq", "abc")
+        self.assertEqual(
+            (song["title"], song["artist"], song["duration"]), ("Song", "Artist", 123)
+        )
+
     async def test_converts_netease_daily_results(self):
         client = Recommendations()
         client._request = AsyncMock(

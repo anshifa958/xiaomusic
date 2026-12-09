@@ -493,6 +493,16 @@ class XiaoMusic:
             song = songs[queue["index"]]
             queue["index"] += 1
             try:
+                if not song.get("title") or not song.get("duration"):
+                    try:
+                        detail = await platform_music_service.song_detail(
+                            queue["provider"], song["id"]
+                        )
+                        song.update(
+                            {key: value for key, value in detail.items() if value}
+                        )
+                    except Exception as exc:
+                        self.log.warning("获取在线歌曲详情失败：%s", exc)
                 url = await platform_music_service.get_play_url(
                     queue["provider"], song["id"]
                 )
@@ -509,8 +519,7 @@ class XiaoMusic:
                 duration = float(song.get("duration") or 0)
                 if queue["provider"] == "netease" or duration > 1000:
                     duration /= 1000
-                if duration <= 0:
-                    duration = 210
+                duration = max(duration, 0)
                 queue.update(
                     current=song,
                     current_index=queue["index"] - 1,
@@ -521,8 +530,11 @@ class XiaoMusic:
                     stopped=False,
                     last_sync=time.monotonic(),
                 )
-                task = asyncio.create_task(self._platform_queue_wait(did, duration + 2))
-                self._platform_queue_tasks[did] = task
+                if duration:
+                    task = asyncio.create_task(
+                        self._platform_queue_wait(did, duration + 2)
+                    )
+                    self._platform_queue_tasks[did] = task
                 return True
             except Exception as exc:
                 self.log.warning(
@@ -605,6 +617,9 @@ class XiaoMusic:
             status = await self.device_manager.devices[did].get_player_status()
             detail = status.get("play_song_detail") or {}
             position = detail.get("position") if isinstance(detail, dict) else None
+            actual_duration = (
+                detail.get("duration") if isinstance(detail, dict) else None
+            )
             if (
                 self._platform_queues.get(did) is not queue
                 or queue.get("current") is not song
@@ -612,6 +627,18 @@ class XiaoMusic:
             ):
                 return
             reported = status.get("status")
+            if (
+                not queue.get("duration")
+                and isinstance(actual_duration, (int, float))
+                and actual_duration > 0
+            ):
+                queue["duration"] = actual_duration / 1000
+                if queue.get("playing") and did not in self._platform_queue_tasks:
+                    self._platform_queue_tasks[did] = asyncio.create_task(
+                        self._platform_queue_wait(
+                            did, max(0, queue["duration"] - queue.get("elapsed", 0)) + 2
+                        )
+                    )
             old_offset = self.platform_playback_status(did)["offset"]
             if (
                 isinstance(position, (int, float))
