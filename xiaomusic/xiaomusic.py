@@ -536,6 +536,12 @@ class XiaoMusic:
             )
             if not all(self._platform_result_ok(result) for result in results):
                 raise RuntimeError("音箱没有确认歌单播放请求")
+            loop_results = await asyncio.gather(
+                *(mina.player_set_loop(device_id, type=1) for device_id in ids),
+                return_exceptions=True,
+            )
+            if not all(self._platform_result_ok(result) for result in loop_results):
+                raise RuntimeError("音箱没有确认顺序播放模式")
             self._platform_native_select(queue, 0, 0)
             queue["last_sync"] = time.monotonic()
             self._platform_queue_tasks[did] = asyncio.create_task(

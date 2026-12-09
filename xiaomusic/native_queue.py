@@ -36,26 +36,9 @@ async def build_native_queue(songs, device, base_url):
         )
     # A silent final item prevents the speaker looping the first track before
     # the server learns that a sequence has ended.
-    sentinel_id = next(
-        (
-            candidate
-            for candidate in (
-                "1582971365183456177",
-                "1190010218144072412",
-                "3173431226789790199",
-            )
-            if candidate not in ids
-        ),
-        None,
-    )
-    if sentinel_id is None:
-        for name in ("晴天-周杰伦", "青花瓷-周杰伦", "稻香-周杰伦", "海阔天空-Beyond"):
-            candidate = str(await device._get_audio_id(name))
-            if candidate not in ids:
-                sentinel_id = candidate
-                break
-    if sentinel_id is None:
-        raise RuntimeError("无法创建音箱歌单结束标记")
+    sentinel_id = str(10**17 + secrets.randbelow(9 * 10**17))
+    while sentinel_id in ids:
+        sentinel_id = str(10**17 + secrets.randbelow(9 * 10**17))
     items.append(
         {
             "item_id": {

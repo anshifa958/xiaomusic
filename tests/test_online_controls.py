@@ -114,6 +114,7 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.mina = SimpleNamespace(
             player_pause=AsyncMock(return_value={"code": 0}),
             player_play=AsyncMock(return_value={"code": 0}),
+            player_set_loop=AsyncMock(return_value={"code": 0}),
             ubus_request=AsyncMock(return_value={"code": 0}),
         )
         self.device = SimpleNamespace(
