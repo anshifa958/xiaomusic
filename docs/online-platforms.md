@@ -47,7 +47,7 @@ QQ_SESSION_SECRET=请替换为你自己生成的至少32字节随机密钥
 openssl rand -hex 32
 ```
 
-QQ 设备身份和会话文件保存在 Docker 命名卷 `qq-music-auth` 中。更新时保持密钥不变。
+QQ 设备身份和会话文件保存在项目目录 `./qq-music-auth` 中。该目录已由 Git 忽略，更新或迁移时请连同 `.env` 保留，并保持密钥不变。
 
 ### 网易云登录状态
 
@@ -69,7 +69,7 @@ docker compose up -d --build
 docker compose down
 ```
 
-不要使用 `docker compose down -v`，否则会删除 QQ 登录状态卷。
+不要公开或提交 `.env`、`conf` 和 `qq-music-auth`；迁移前停止服务并安全备份这些目录及密钥。
 
 ## 网易云 API 适配
 
@@ -90,3 +90,7 @@ docker compose down
 - Cookie 和登录会话属于敏感凭据，请保护配置目录并避免将其写入日志、截图或公开仓库。
 - 在线播放只获取播放 URL，不下载歌曲到本地曲库。
 - 网易云 API Enhanced 上游版本固定为 `v4.42.0`，升级时应先核对登录、搜索和播放接口，再更新 Dockerfile 标签。
+
+### 小爱音箱播放兼容性
+
+QQ 单曲优先请求 320 kbps MP3，无可用链接时尝试 128 kbps，并通过 XiaoMusic 的音频代理播放，适配部分小爱音箱。网易云保持原播放方式。Compose 将在线页面、平台服务和路由源码以只读方式挂载到容器；更新项目或镜像时请一起检查版本兼容性。
