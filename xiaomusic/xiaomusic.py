@@ -29,6 +29,7 @@ from xiaomusic.device_manager import DeviceManager
 from xiaomusic.events import CONFIG_CHANGED, DEVICE_CONFIG_CHANGED, EventBus
 from xiaomusic.file_watcher import FileWatcherManager
 from xiaomusic.music_library import MusicLibrary
+from xiaomusic.native_queue import build_native_queue
 from xiaomusic.online_music import OnlineMusicService
 from xiaomusic.platform_music import platform_music_service
 from xiaomusic.plugin import PluginManager
@@ -348,7 +349,10 @@ class XiaoMusic:
                 PLAY_TYPE_SIN: "single",
                 PLAY_TYPE_SEQ: "sequence",
             }
-            self._platform_queues[did]["mode"] = modes[play_type]
+            if self._platform_queues[did].get("native"):
+                await self.platform_control(did, "mode", modes[play_type])
+            else:
+                self._platform_queues[did]["mode"] = modes[play_type]
             return
         raise ValueError("请先选择在线歌曲或歌单播放")
 
@@ -480,9 +484,95 @@ class XiaoMusic:
             "elapsed": 0,
             "started": 0,
         }
+        if len(songs) > 1:
+            return await self._platform_start_native_queue(did)
         if not await self._platform_play_queue_item(did):
             raise RuntimeError("没有可播放的在线歌曲")
         return {"success": True}
+
+    async def _platform_start_native_queue(self, did):
+        queue = self._platform_queues[did]
+        device = self.device_manager.devices[did]
+        ids = self.device_manager.get_group_device_id_list(device.group_name)
+        if not ids:
+            raise RuntimeError("没有可控制的音箱")
+        queue["transitioning"] = True
+        try:
+            # Match the previous queue's behavior for unavailable first tracks.
+            while queue["songs"]:
+                try:
+                    await platform_music_service.get_play_url(
+                        queue["provider"], queue["songs"][0]["id"]
+                    )
+                    break
+                except Exception:
+                    queue["songs"] = queue["songs"][1:]
+            if not queue["songs"]:
+                raise RuntimeError("没有可播放的在线歌曲")
+            base = f"{self.config.hostname}:{self.config.public_port}"
+            token, audio_ids, sentinel_id, music = await build_native_queue(
+                queue["songs"], device, base
+            )
+            if self._platform_queues.get(did) is not queue:
+                raise RuntimeError("歌单已被替换")
+            queue.update(
+                native=True,
+                stream_token=token,
+                audio_ids=audio_ids,
+                sentinel_id=sentinel_id,
+            )
+            mina = device.auth_manager.mina_service
+            results = await asyncio.gather(
+                *(
+                    mina.ubus_request(
+                        device_id,
+                        "player_play_music",
+                        "mediaplayer",
+                        {"startaudioid": audio_ids[0], "music": music},
+                    )
+                    for device_id in ids
+                ),
+                return_exceptions=True,
+            )
+            if not all(self._platform_result_ok(result) for result in results):
+                raise RuntimeError("音箱没有确认歌单播放请求")
+            self._platform_native_select(queue, 0, 0)
+            queue["last_sync"] = time.monotonic()
+            self._platform_queue_tasks[did] = asyncio.create_task(
+                self._platform_native_monitor(did, queue)
+            )
+            return {"success": True}
+        except Exception:
+            if self._platform_queues.get(did) is queue:
+                self.cancel_platform_queue(did)
+            raise
+        finally:
+            queue["transitioning"] = False
+
+    @staticmethod
+    def _platform_native_select(queue, index, position):
+        song = queue["songs"][index]
+        duration = float(song.get("duration") or 0)
+        if queue["provider"] == "netease" or duration > 1000:
+            duration /= 1000
+        queue.update(
+            current=song,
+            current_index=index,
+            index=index + 1,
+            duration=max(0, duration),
+            elapsed=position,
+            started=time.monotonic(),
+            playing=True,
+            stopped=False,
+        )
+
+    async def _platform_native_monitor(self, did, queue):
+        try:
+            while self._platform_queues.get(did) is queue and not queue.get("stopped"):
+                await asyncio.sleep(1.5)
+                await self.sync_platform_position(did)
+        except asyncio.CancelledError:
+            pass
 
     async def _platform_play_queue_item(self, did):
         queue = self._platform_queues.get(did)
@@ -625,6 +715,8 @@ class XiaoMusic:
 
     async def sync_platform_position(self, did):
         queue = self._platform_queues.get(did)
+        if queue and queue.get("native"):
+            return await self._sync_platform_native_position(did, queue)
         if (
             not queue
             or queue.get("stopped")
@@ -713,6 +805,92 @@ class XiaoMusic:
         finally:
             queue["syncing"] = False
 
+    async def _sync_platform_native_position(self, did, queue):
+        if queue.get("stopped") or queue.get("syncing") or queue.get("transitioning"):
+            return
+        now = time.monotonic()
+        if now - queue.get("last_sync", 0) < 1.5:
+            return
+        queue.update(syncing=True, last_sync=now)
+        try:
+            status = await self.device_manager.devices[did].get_player_status()
+            if (
+                self._platform_queues.get(did) is not queue
+                or queue.get("transitioning")
+                or queue.get("stopped")
+                or queue.get("last_sync") != now
+            ):
+                return
+            detail = status.get("play_song_detail") or {}
+            audio_id = str(detail.get("audio_id") or "")
+            pos = detail.get("position")
+            if not audio_id or not isinstance(pos, (int, float)):
+                return
+            if audio_id == queue.get("sentinel_id"):
+                if queue.get("mode") in ("all", "random"):
+                    await self._platform_native_operation(did, "next")
+                else:
+                    await self._platform_transport(did, "pause")
+                    queue.update(playing=False, stopped=True, at_sentinel=True)
+                return
+            position = max(0, pos / 1000)
+            current = queue["current_index"]
+            ids = queue["audio_ids"]
+            possible = [i for i, value in enumerate(ids) if value == audio_id]
+            if not possible:
+                return
+            estimated = self.platform_playback_status(did)["offset"]
+            near_end = queue.get("duration", 0) and estimated >= queue["duration"] - 8
+            reset = position < 5 and estimated > 10
+            if audio_id != ids[current]:
+                after = [i for i in possible if i > current]
+                index = after[0] if after else possible[0]
+            elif (
+                reset and near_end and len(possible) > 1 and queue.get("mode") != "one"
+            ):
+                after = [i for i in possible if i > current]
+                index = after[0] if after else possible[0]
+            else:
+                index = current
+            if index != current:
+                if queue.get("mode") == "single":
+                    await self._platform_transport(did, "pause")
+                    queue.update(playing=False, stopped=True)
+                    return
+                self._platform_native_select(queue, index, position)
+            else:
+                queue.update(elapsed=position, started=time.monotonic())
+            actual_duration = detail.get("duration")
+            if isinstance(actual_duration, (int, float)) and actual_duration > 0:
+                queue["duration"] = actual_duration / 1000
+            if status.get("status") == 2:
+                queue["playing"] = False
+            elif status.get("status") == 1:
+                queue["playing"] = True
+        except Exception as exc:
+            self.log.warning("读取音箱歌单播放状态失败：%s", type(exc).__name__)
+        finally:
+            queue["syncing"] = False
+
+    async def _platform_native_operation(self, did, action):
+        device = self.device_manager.devices[did]
+        ids = self.device_manager.get_group_device_id_list(device.group_name)
+        mina = device.auth_manager.mina_service
+        results = await asyncio.gather(
+            *(
+                mina.ubus_request(
+                    device_id,
+                    "player_play_operation",
+                    "mediaplayer",
+                    {"action": action, "media": "app_ios"},
+                )
+                for device_id in ids
+            ),
+            return_exceptions=True,
+        )
+        if not ids or not all(self._platform_result_ok(result) for result in results):
+            raise RuntimeError("音箱没有确认播放控制命令")
+
     @staticmethod
     def _platform_result_ok(result):
         if not isinstance(result, dict) or result.get("code", 0) != 0:
@@ -738,10 +916,19 @@ class XiaoMusic:
             raise ValueError("请先选择在线歌曲或歌单播放")
         if queue.get("transitioning"):
             raise ValueError("正在切换歌曲，请稍候")
+        if queue.get("native"):
+            queue["transitioning"] = True
+            try:
+                return await self._platform_native_control(
+                    did, queue, action, mode, position
+                )
+            finally:
+                queue["transitioning"] = False
         if action == "mode":
             if mode not in ("sequence", "all", "one", "single", "random"):
                 raise ValueError("不支持的播放模式")
             queue["mode"] = mode
+            queue["last_sync"] = time.monotonic()
         elif action == "seek":
             if queue.get("stopped") or not queue.get("current"):
                 raise ValueError("请先播放在线歌曲")
@@ -827,6 +1014,104 @@ class XiaoMusic:
             task = self._platform_queue_tasks.pop(did, None)
             if task:
                 task.cancel()
+            queue.update(playing=False, stopped=True, elapsed=0)
+        else:
+            raise ValueError("不支持的播放控制命令")
+        return {"success": True, **self.platform_playback_status(did)}
+
+    async def _platform_native_control(self, did, queue, action, mode, position):
+        device = self.device_manager.devices[did]
+        ids = self.device_manager.get_group_device_id_list(device.group_name)
+        if not ids:
+            raise RuntimeError("没有可控制的音箱")
+        mina = device.auth_manager.mina_service
+
+        async def send(method, payload):
+            results = await asyncio.gather(
+                *(
+                    mina.ubus_request(device_id, method, "mediaplayer", payload)
+                    for device_id in ids
+                ),
+                return_exceptions=True,
+            )
+            if not all(self._platform_result_ok(result) for result in results):
+                raise RuntimeError("音箱没有确认播放控制命令")
+
+        if action == "mode":
+            if mode not in ("sequence", "all", "one", "single", "random"):
+                raise ValueError("不支持的播放模式")
+            await send(
+                "player_set_loop",
+                {
+                    "media": "common",
+                    "type": 0 if mode == "one" else 3 if mode == "random" else 1,
+                },
+            )
+            queue["mode"] = mode
+            queue["last_sync"] = time.monotonic()
+        elif action == "seek":
+            try:
+                target = float(position)
+            except (TypeError, ValueError):
+                raise ValueError("播放位置无效") from None
+            if (
+                queue.get("stopped")
+                or not math.isfinite(target)
+                or not 0 <= target <= queue.get("duration", 0)
+            ):
+                raise ValueError("播放位置超出歌曲范围")
+            await send(
+                "player_set_positon",
+                {"position": round(target * 1000), "media": "app_ios"},
+            )
+            await asyncio.sleep(1)
+            status = await device.get_player_status()
+            actual = (status.get("play_song_detail") or {}).get("position")
+            if not isinstance(actual, (int, float)) or abs(actual / 1000 - target) > 8:
+                raise RuntimeError("无法确认音箱已跳转到指定位置")
+            queue.update(
+                elapsed=actual / 1000,
+                started=time.monotonic(),
+                last_sync=time.monotonic(),
+            )
+        elif action == "toggle":
+            if queue.get("playing"):
+                await self._platform_transport(did, "pause")
+                queue.update(
+                    elapsed=self.platform_playback_status(did)["offset"], playing=False
+                )
+            else:
+                if queue.get("stopped"):
+                    if queue.pop("at_sentinel", False):
+                        await self._platform_native_operation(did, "prev")
+                        await asyncio.sleep(1)
+                    await send(
+                        "player_set_positon", {"position": 0, "media": "app_ios"}
+                    )
+                    queue.update(elapsed=0, stopped=False)
+                    old_task = self._platform_queue_tasks.pop(did, None)
+                    if old_task:
+                        old_task.cancel()
+                    self._platform_queue_tasks[did] = asyncio.create_task(
+                        self._platform_native_monitor(did, queue)
+                    )
+                await self._platform_transport(did, "play")
+                queue.update(playing=True, started=time.monotonic())
+            queue["last_sync"] = time.monotonic()
+        elif action in ("next", "previous"):
+            await send(
+                "player_play_operation",
+                {"action": "next" if action == "next" else "prev", "media": "app_ios"},
+            )
+            target = queue["current_index"] + (1 if action == "next" else -1)
+            if 0 <= target < len(queue["songs"]):
+                self._platform_native_select(queue, target, 0)
+            queue["last_sync"] = time.monotonic()
+        elif action == "stop":
+            await self._platform_transport(did, "pause")
+            old_task = self._platform_queue_tasks.pop(did, None)
+            if old_task:
+                old_task.cancel()
             queue.update(playing=False, stopped=True, elapsed=0)
         else:
             raise ValueError("不支持的播放控制命令")

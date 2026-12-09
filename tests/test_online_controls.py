@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from xiaomusic.native_queue import build_native_queue
+
 
 def extract_class(path, name, methods, namespace):
     tree = ast.parse(Path(path).read_text(encoding="utf-8"))
@@ -39,6 +41,12 @@ methods = {
     "platform_play_songs",
     "_platform_play_queue_item",
     "_platform_play_queue_item_impl",
+    "_platform_start_native_queue",
+    "_platform_native_select",
+    "_platform_native_monitor",
+    "_sync_platform_native_position",
+    "_platform_native_control",
+    "_platform_native_operation",
     "_platform_queue_wait",
     "cancel_platform_queue",
     "platform_playback_status",
@@ -70,6 +78,7 @@ ns = {
     "time": time,
     "math": math,
     "platform_music_service": service,
+    "build_native_queue": build_native_queue,
 }
 Player = extract_class("xiaomusic/xiaomusic.py", "XiaoMusic", methods, ns)
 Parser = extract_class(
@@ -121,6 +130,13 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             {"id": "1", "title": "First", "artist": "Singer", "duration": 100000},
             {"id": "2", "title": "Second", "duration": 120000},
         ]
+
+        async def legacy_start(did):
+            if not await self.p._platform_play_queue_item(did):
+                raise RuntimeError("没有可播放的在线歌曲")
+            return {"success": True}
+
+        self.p._platform_start_native_queue = legacy_start
 
     async def asyncTearDown(self):
         self.p.cancel_platform_queue("d")
@@ -229,6 +245,115 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         await self.p._platform_queue_wait("d", 0)
         self.mina.player_pause.assert_awaited_once_with("speaker")
         self.assertEqual(self.p.platform_playback_status("d")["title"], "Second")
+
+    async def test_native_playlist_tracks_speaker_transition(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host", public_port=58090
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        queue = self.p._platform_queues["d"]
+        self.assertTrue(queue["native"])
+        self.assertEqual(len(queue["audio_ids"]), 2)
+        call = self.mina.ubus_request.await_args
+        self.assertEqual(call.args[1], "player_play_music")
+        import json
+
+        payload = json.loads(call.args[3]["music"])
+        self.assertEqual(len(payload["payload"]["audio_items"]), 3)
+        self.assertNotIn("example.org/audio", json.dumps(payload))
+        self.device.get_player_status.return_value = {
+            "status": 1,
+            "play_song_detail": {
+                "audio_id": "102",
+                "position": 1200,
+                "duration": 120000,
+            },
+        }
+        queue["last_sync"] = 0
+        await self.p.sync_platform_position("d")
+        status = self.p.platform_playback_status("d")
+        self.assertEqual(status["title"], "Second")
+        self.assertEqual(status["duration"], 120)
+
+    async def test_native_end_marker_pauses_after_last_song(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host", public_port=58090
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        queue = self.p._platform_queues["d"]
+        self.p._platform_native_select(queue, 1, 119)
+        queue["last_sync"] = 0
+        self.device.get_player_status.return_value = {
+            "status": 1,
+            "play_song_detail": {
+                "audio_id": queue["sentinel_id"],
+                "position": 100,
+                "duration": 1000,
+            },
+        }
+        await self.p.sync_platform_position("d")
+        self.assertTrue(queue["stopped"])
+        self.mina.player_pause.assert_awaited_once_with("speaker")
+
+    async def test_native_seek_uses_confirmed_position(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host", public_port=58090
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        self.device.get_player_status.return_value = {
+            "status": 1,
+            "play_song_detail": {"position": 26000},
+        }
+        await self.p.platform_control("d", "seek", position=25)
+        self.assertEqual(self.p._platform_queues["d"]["elapsed"], 26)
+        self.assertFalse(self.p._platform_queue_tasks["d"].done())
+
+    async def test_native_single_repeat_does_not_advance_duplicate_identity(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host", public_port=58090
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "101"])
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        queue = self.p._platform_queues["d"]
+        queue.update(mode="one", started=time.monotonic() - 99, last_sync=0)
+        self.device.get_player_status.return_value = {
+            "status": 1,
+            "play_song_detail": {
+                "audio_id": "101",
+                "position": 1000,
+                "duration": 100000,
+            },
+        }
+        await self.p.sync_platform_position("d")
+        self.assertEqual(queue["current_index"], 0)
+
+    async def test_native_queue_contains_whole_playlist_and_fresh_links(self):
+        songs = [{"id": str(i), "title": f"Track {i}"} for i in range(98)]
+        self.device._get_audio_id = AsyncMock(
+            side_effect=[str(i + 1) for i in range(98)]
+        )
+        token, ids, sentinel, data = await build_native_queue(
+            songs, self.device, "http://speaker-host:58090"
+        )
+        import json
+
+        items = json.loads(data)["payload"]["audio_items"]
+        self.assertEqual(len(items), 99)
+        self.assertEqual(len(ids), 98)
+        self.assertNotIn(sentinel, ids)
+        self.assertTrue(
+            all(
+                f"/online-stream/{token}/{i}" in item["stream"]["url"]
+                for i, item in enumerate(items[:-1])
+            )
+        )
 
     async def test_missing_metadata_is_loaded_for_old_clients(self):
         await self.p.platform_play_songs("d", "netease", [{"id": "1"}])

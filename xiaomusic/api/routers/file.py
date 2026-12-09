@@ -36,6 +36,7 @@ from xiaomusic.api.models import (
     UrlInfo,
 )
 from xiaomusic.music_library import get_proxy_token
+from xiaomusic.platform_music import platform_music_service
 from xiaomusic.utils.file_utils import (
     chmoddir,
     clean_temp_dir,
@@ -52,6 +53,37 @@ from xiaomusic.utils.network_utils import (
 from xiaomusic.utils.system_utils import try_add_access_control_param
 
 router = APIRouter()
+
+
+@router.get("/online-stream/{token}/{index}")
+async def online_stream(token: str, index: int):
+    """Resolve the current song on demand, avoiding expired playlist URLs."""
+    import secrets
+
+    queue = next(
+        (
+            q
+            for q in xiaomusic._platform_queues.values()
+            if q.get("native")
+            and secrets.compare_digest(q.get("stream_token", ""), token)
+        ),
+        None,
+    )
+    if not queue or index < 0 or index >= len(queue["songs"]):
+        raise HTTPException(status_code=404, detail="播放链接已失效")
+    try:
+        url = await platform_music_service.get_play_url(
+            queue["provider"], queue["songs"][index]["id"]
+        )
+        if queue["provider"] == "qq":
+            url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
+        return RedirectResponse(
+            url, status_code=302, headers={"Cache-Control": "no-store"}
+        )
+    except Exception as exc:
+        log.warning("在线歌曲链接获取失败：%s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="无法获取在线歌曲链接") from exc
+
 
 # 下载任务状态管理
 download_tasks = {}  # {task_id: {"total": 总数, "completed": 已完成数, "status": "pending|downloading|paused|stopped|completed|failed", "current_song": "当前歌曲名", "process": 进程对象}}
