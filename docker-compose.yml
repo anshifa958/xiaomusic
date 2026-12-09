@@ -13,6 +13,9 @@ services:
       XIAOMUSIC_CONF_PATH: /app/conf
     volumes:
       - ./conf:/app/conf
+      - ./xiaomusic/static/platforms.html:/app/xiaomusic/static/platforms.html:ro
+      - ./xiaomusic/platform_music.py:/app/xiaomusic/platform_music.py:ro
+      - ./xiaomusic/api/routers/platform.py:/app/xiaomusic/api/routers/platform.py:ro
       - ./music:/app/music
     depends_on:
       qq-music-api:
@@ -37,7 +40,7 @@ services:
       QQ_AUTH_STATE_PATH: /app/.auth-state/qq-device.json
       QQ_AUTH_SESSION_PATH: /app/.auth-state/qq-sessions.json
     volumes:
-      - qq-music-auth:/app/.auth-state
+      - ./qq-music-auth:/app/.auth-state
     expose:
       - "3200"
     networks:
@@ -56,8 +59,6 @@ services:
     networks:
       - music-net
 
-volumes:
-  qq-music-auth:
 
 networks:
   music-net:
