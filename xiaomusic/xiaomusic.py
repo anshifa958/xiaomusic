@@ -539,7 +539,7 @@ class XiaoMusic:
                 )
                 if duration:
                     task = asyncio.create_task(
-                        self._platform_queue_wait(did, self._platform_remaining(queue))
+                        self._platform_queue_wait(did, max(0, duration - 0.5))
                     )
                     self._platform_queue_tasks[did] = task
                 return True
@@ -550,13 +550,6 @@ class XiaoMusic:
         self._platform_queue_tasks.pop(did, None)
         queue.update(playing=False, stopped=True)
         return False
-
-    @staticmethod
-    def _platform_remaining(queue):
-        # The speaker can be ahead of our clock and needs time to accept pause.
-        # Leave a larger margin for NetEase, where native looping was observed.
-        margin = 3.0 if queue.get("provider") == "netease" else 0.5
-        return max(0, queue.get("duration", 0) - queue.get("elapsed", 0) - margin)
 
     async def _platform_queue_wait(self, did, seconds):
         try:
@@ -669,7 +662,7 @@ class XiaoMusic:
                     self._platform_queue_tasks[did] = asyncio.create_task(
                         self._platform_queue_wait(
                             did,
-                            self._platform_remaining(queue),
+                            max(0, queue["duration"] - queue.get("elapsed", 0) - 0.5),
                         )
                     )
             old_offset = self.platform_playback_status(did)["offset"]
@@ -698,7 +691,9 @@ class XiaoMusic:
             elif reported == 1 and not queue.get("playing"):
                 queue.update(playing=True, started=time.monotonic())
                 self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(did, self._platform_remaining(queue))
+                    self._platform_queue_wait(
+                        did, max(0, queue["duration"] - queue["elapsed"] - 0.5)
+                    )
                 )
             elif (
                 queue.get("playing")
@@ -709,7 +704,9 @@ class XiaoMusic:
                 if task:
                     task.cancel()
                 self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(did, self._platform_remaining(queue))
+                    self._platform_queue_wait(
+                        did, max(0, queue["duration"] - queue["elapsed"] - 0.5)
+                    )
                 )
         except Exception as exc:
             self.log.warning("读取音箱播放进度失败：%s", exc)
@@ -784,16 +781,16 @@ class XiaoMusic:
             if not isinstance(actual, (int, float)) or abs(actual / 1000 - target) > 8:
                 raise RuntimeError("无法确认音箱已跳转到指定位置")
             queue.update(
-                elapsed=actual / 1000,
-                started=time.monotonic(),
-                last_sync=time.monotonic(),
+                elapsed=target, started=time.monotonic(), last_sync=time.monotonic()
             )
             task = self._platform_queue_tasks.pop(did, None)
             if task:
                 task.cancel()
             if queue.get("playing"):
                 self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(did, self._platform_remaining(queue))
+                    self._platform_queue_wait(
+                        did, max(0, queue["duration"] - target - 0.5)
+                    )
                 )
         elif action == "toggle":
             if queue.get("playing"):
@@ -812,8 +809,9 @@ class XiaoMusic:
                 queue.update(
                     playing=True, started=time.monotonic(), last_sync=time.monotonic()
                 )
+                remaining = max(0, queue.get("duration", 0) - queue.get("elapsed", 0))
                 self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(did, self._platform_remaining(queue))
+                    self._platform_queue_wait(did, max(0, remaining - 0.5))
                 )
         elif action in ("next", "previous"):
             task = self._platform_queue_tasks.pop(did, None)

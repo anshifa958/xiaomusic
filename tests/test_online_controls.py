@@ -39,7 +39,6 @@ methods = {
     "platform_play_songs",
     "_platform_play_queue_item",
     "_platform_play_queue_item_impl",
-    "_platform_remaining",
     "_platform_queue_wait",
     "cancel_platform_queue",
     "platform_playback_status",
@@ -157,22 +156,6 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         }
         with self.assertRaisesRegex(RuntimeError, "无法确认"):
             await self.p.platform_control("d", "seek", position=25)
-
-    async def test_netease_seek_uses_confirmed_speaker_position_and_margin(self):
-        await self.p.platform_play_songs("d", "netease", self.songs)
-        self.device.get_player_status.return_value = {
-            "play_song_detail": {"position": 26000}
-        }
-        await self.p.platform_control("d", "seek", position=25)
-        queue = self.p._platform_queues["d"]
-        self.assertEqual(queue["elapsed"], 26)
-        self.assertEqual(self.p._platform_remaining(queue), 71)
-        self.assertEqual(
-            self.p._platform_remaining(
-                {"provider": "qq", "duration": 100, "elapsed": 26}
-            ),
-            73.5,
-        )
 
     async def test_stop_replays_and_mode(self):
         await self.p.platform_play_songs("d", "qq", self.songs)
