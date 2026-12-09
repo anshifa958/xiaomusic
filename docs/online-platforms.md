@@ -14,7 +14,7 @@
 
 ## 部署
 
-在完整仓库目录中执行，构建机器需要访问镜像仓库、GitHub 和 npm/pnpm：
+将仓库中的 `docker-compose.yml` 保存到项目目录。GitHub Actions 构建并发布整合镜像，飞牛仅需访问 GitHub Container Registry：
 
 ```bash
 # 首次部署前，创建各持久化目录。
@@ -35,7 +35,8 @@ QQ_SESSION_SECRET=请替换为你自己生成的至少32字节随机密钥
 
 ```bash
 docker compose config -q
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose ps
 ```
 
@@ -50,14 +51,15 @@ docker compose ps
 - `qq-music-auth/`：QQ 设备身份及加密登录会话；
 - `.env`：QQ 会话加密密钥。
 
-迁移前停止服务并安全备份这四项；保持目录权限与密钥一致。不要将它们提交到 GitHub、公开分享或写入日志。切换旧版三容器部署时，应先在备份后用旧 Compose 停止服务，避免容器名称或 58090 端口冲突。源码文件按 Compose 配置只读挂载，更新项目或基础镜像时须核对版本兼容性。
+迁移前停止服务并安全备份这四项；保持目录权限与密钥一致。不要将它们提交到 GitHub、公开分享或写入日志。切换旧版三容器部署时，应先在备份后用旧 Compose 停止服务，避免容器名称或 58090 端口冲突。程序代码包含在镜像中，不挂载源码；更新时拉取新镜像并重建容器。
 
 ## 常用命令
 
 ```bash
 docker compose ps
 docker compose logs -f xiaomusic
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 docker compose down
 ```
 

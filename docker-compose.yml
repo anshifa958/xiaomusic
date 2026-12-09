@@ -1,8 +1,6 @@
 services:
   xiaomusic:
-    build:
-      context: ./docker/unified
-    image: xiaomusic-unified:local
+    image: ghcr.io/anshifa958/xiaomusic:unified-latest
     container_name: xiaomusic
     restart: unless-stopped
     platform: linux/amd64
@@ -16,8 +14,3 @@ services:
       - ./conf:/app/conf
       - ./music:/app/music
       - ./qq-music-auth:/app/qq-auth
-      - ./xiaomusic/static/platforms.html:/app/xiaomusic/static/platforms.html:ro
-      - ./xiaomusic/static/default/index.html:/app/xiaomusic/static/default/index.html:ro
-      - ./xiaomusic/platform_music.py:/app/xiaomusic/platform_music.py:ro
-      - ./xiaomusic/api/routers/platform.py:/app/xiaomusic/api/routers/platform.py:ro
-      - ./xiaomusic/xiaomusic.py:/app/xiaomusic/xiaomusic.py:ro

@@ -1,3 +1,4 @@
+ARG BASE_IMAGE=ghcr.io/anshifa958/xiaomusic:latest
 # The two API build stages mirror the versions in this project's original Dockerfiles.
 FROM node:24-alpine AS qq
 WORKDIR /app
@@ -15,9 +16,9 @@ WORKDIR /app
 RUN git clone --depth 1 --branch v4.42.0 https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced.git /app
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
-FROM ghcr.io/anshifa958/xiaomusic:latest
+FROM ${BASE_IMAGE}
 COPY --from=qq /app/node_modules /opt/xiaomusic-qq/node_modules
 COPY --from=netease /app /opt/xiaomusic-netease
-COPY supervisor.py /opt/xiaomusic-supervisor.py
+COPY docker/unified/supervisor.py /opt/xiaomusic-supervisor.py
 WORKDIR /app
 ENTRYPOINT ["/app/.venv/bin/python3", "/opt/xiaomusic-supervisor.py"]

@@ -47,3 +47,18 @@ jobs:
             ${{ steps.image.outputs.name }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and push unified image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/unified/Dockerfile
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            BASE_IMAGE=${{ steps.image.outputs.name }}:sha-${{ github.sha }}
+          tags: |
+            ${{ steps.image.outputs.name }}:unified-latest
+            ${{ steps.image.outputs.name }}:unified-sha-${{ github.sha }}
+          cache-from: type=gha,scope=unified
+          cache-to: type=gha,mode=max,scope=unified
