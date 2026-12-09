@@ -470,6 +470,8 @@ class XiaoMusic:
                 url = await platform_music_service.get_play_url(
                     queue["provider"], song["id"]
                 )
+                if queue["provider"] == "qq":
+                    url = self.music_library._get_proxy_url(url, is_radio=False)
                 await self.play_url(did=did, arg1=url, _keep_platform_queue=True)
                 duration = float(song.get("duration") or 0)
                 if duration > 1000:
@@ -553,6 +555,10 @@ class XiaoMusic:
                         play_url = await platform_music_service.get_play_url(
                             provider, song_id
                         )
+                        if provider == "qq":
+                            play_url = self.music_library._get_proxy_url(
+                                play_url, is_radio=False
+                            )
                         await self.play_url(did=did, arg1=play_url)
                         self.log.info(
                             "语音点歌成功 provider=%s title=%s artist=%s",
