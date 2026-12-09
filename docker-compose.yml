@@ -2,7 +2,7 @@ services:
   xiaomusic:
     image: ghcr.io/anshifa958/xiaomusic:latest
     container_name: xiaomusic
-    restart: unless-stopped
+    restart: always
     platform: linux/amd64
     ports:
       - "58090:8090"
