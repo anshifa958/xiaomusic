@@ -265,7 +265,9 @@ class PlatformMusicService:
                 payload = await self._request(provider, "/login/status")
                 data = self._data(payload)
                 profile = data.get("profile")
-                profile_id = profile.get("musicid") if isinstance(profile, dict) else None
+                profile_id = (
+                    profile.get("musicid") if isinstance(profile, dict) else None
+                )
                 logged_in = bool(
                     data.get("loggedIn")
                     or data.get("logged_in")
