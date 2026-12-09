@@ -124,7 +124,9 @@ async function loadDevices() {
   } catch(e) {document.getElementById('device').innerHTML='<option value="">无法读取设备</option>';}
 }
 
+let playlistRefreshGeneration = 0;
 async function refreshPlaylists() {
+  const generation = ++playlistRefreshGeneration;
   const root=document.getElementById('playlists');
   root.textContent='正在同步歌单…';
   root.innerHTML='';
@@ -133,6 +135,7 @@ async function refreshPlaylists() {
     const heading=document.createElement('h3');heading.textContent=provider==='qq'?'QQ 音乐':'网易云音乐';root.appendChild(heading);
     try {
       const result=await api('/api/platform/'+provider+'/playlists');
+      if (generation !== playlistRefreshGeneration) return;
       for(const playlist of result.data||[]) {
         total++;
         const row=document.createElement('div');row.className='song';
@@ -145,10 +148,11 @@ async function refreshPlaylists() {
         play.onclick=()=>playPlaylist(provider,playlist);row.appendChild(play);root.appendChild(row);
       }
     } catch(e) {
+      if (generation !== playlistRefreshGeneration) return;
       const error=document.createElement('p');error.className='muted';error.textContent='同步失败：'+e.message;root.appendChild(error);
     }
   }
-  if(!total){const empty=document.createElement('p');empty.textContent='暂无歌单，请先完成平台扫码登录。';root.appendChild(empty);}
+  if(generation === playlistRefreshGeneration && !total){const empty=document.createElement('p');empty.textContent='暂无歌单，请先完成平台扫码登录。';root.appendChild(empty);}
 }
 async function playPlaylist(provider,playlist) {
   const did=document.getElementById('device').value;

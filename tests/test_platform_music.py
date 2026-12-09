@@ -193,6 +193,20 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([song["id"] for song in result["data"]], ["a", "b"])
         self.assertEqual(service._request.await_args.args[2]["offset"], 1)
 
+    async def test_netease_playlist_refresh_uses_fresh_request(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                {"data": {"account": {"id": 12}}},
+                {"playlist": [{"id": 99, "name": "保留歌单"}]},
+            ]
+        )
+        result = await service.list_playlists("netease")
+        self.assertEqual([p["id"] for p in result["data"]], ["99"])
+        status_args, playlist_args = service._request.await_args_list
+        self.assertIn("timestamp", status_args.args[2])
+        self.assertIn("timestamp", playlist_args.args[2])
+
 
 if __name__ == "__main__":
     unittest.main()

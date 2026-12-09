@@ -576,13 +576,17 @@ class PlatformMusicService:
                 )
                 items.extend(self._playlist_items(payload, provider))
         elif provider == "netease":
-            status = await self._request(provider, "/login/status")
+            status = await self._request(
+                provider, "/login/status", {"timestamp": time.time_ns() // 1_000_000}
+            )
             account = self._data(status).get("account") or {}
             uid = account.get("id") or account.get("userId")
             if not uid:
                 raise RuntimeError("网易云账号未登录或未返回用户 ID")
             payload = await self._request(
-                provider, "/user/playlist", {"uid": uid, "limit": 1000}
+                provider,
+                "/user/playlist",
+                {"uid": uid, "limit": 1000, "timestamp": time.time_ns() // 1_000_000},
             )
             items = self._playlist_items(payload, provider)
         else:
