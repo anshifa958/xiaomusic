@@ -1045,13 +1045,11 @@ class XiaoMusicDevice:
             song_list = response.get("data", {}).get("songList", [])
 
             if song_list:
-                # 先默认拿匹配到的第一首的id垫底（容错兜底）
-                audio_id = song_list[0].get("audioID")
                 # 把传进来的 "歌名-歌手" 拆开
                 target_song = name
                 target_artist = ""
                 if "-" in name:
-                    parts = name.split("-", 1)
+                    parts = name.rsplit("-", 1)
                     target_song = parts[0].strip()
                     target_artist = parts[1].strip()
                 # 歌手如果有多个只取第一个去匹配
@@ -1064,9 +1062,12 @@ class XiaoMusicDevice:
                 for song in song_list:
                     s_name = song.get("name", "")
                     s_artist = song.get("artist", {}).get("name", "")
-                    if target_song.lower() == s_name.lower():
-                        if not first_artist or first_artist.lower() in s_artist.lower():
-                            audio_id = song.get("audioID")
+                    if target_song.casefold() == s_name.strip().casefold():
+                        if (
+                            not first_artist
+                            or first_artist.casefold() in s_artist.casefold()
+                        ):
+                            audio_id = song.get("audioID") or audio_id
                             break
 
             self.log.debug(f"_get_audio_id. name: {name} 最终使用的 songId:{audio_id}")

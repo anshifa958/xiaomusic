@@ -125,6 +125,74 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
             "歌手甲 / 歌手乙",
         )
 
+    async def test_qq_user_created_playlists_are_included(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            return_value={
+                "code": 200,
+                "playlist": [
+                    {
+                        "tid": 123,
+                        "dirId": 1,
+                        "dirName": "自建歌单",
+                        "picUrl": "https://example.org/cover.jpg",
+                        "songNum": 29,
+                    },
+                    {
+                        "tid": 456,
+                        "name": "收藏歌单",
+                        "picUrl": "https://example.org/other.jpg",
+                    },
+                ],
+            }
+        )
+        result = await service.list_playlists("qq")
+        self.assertEqual(len(result["data"]), 2)
+        self.assertEqual(
+            result["data"][0],
+            {
+                "id": "123",
+                "name": "自建歌单",
+                "cover": "https://example.org/cover.jpg",
+                "count": 29,
+                "provider": "qq",
+            },
+        )
+
+    async def test_qq_playlist_pages_are_combined_without_duplicates(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                {
+                    "playlist": [{"tid": 1, "dirName": "自建"}],
+                    "more": True,
+                    "nextFavoriteOffset": 10,
+                },
+                {
+                    "playlist": [
+                        {"tid": 1, "dirName": "自建"},
+                        {"tid": 2, "name": "收藏"},
+                    ],
+                    "more": False,
+                },
+            ]
+        )
+        result = await service.list_playlists("qq")
+        self.assertEqual([item["id"] for item in result["data"]], ["1", "2"])
+        self.assertEqual(service._request.await_args.args[2], {"favoriteOffset": 10})
+
+    async def test_qq_playlist_tracks_are_read_across_pages(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                {"songs": [{"mid": "a", "name": "A"}], "more": True},
+                {"songs": [{"mid": "b", "name": "B"}], "more": False},
+            ]
+        )
+        result = await service.playlist_detail("qq", "123")
+        self.assertEqual([song["id"] for song in result["data"]], ["a", "b"])
+        self.assertEqual(service._request.await_args.args[2]["offset"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

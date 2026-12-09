@@ -88,6 +88,9 @@ Recommendations = extract_class(
     {"_data", "_format_artists", "daily_recommendations", "song_detail"},
     {"time": time, "quote": __import__("urllib.parse", fromlist=["quote"]).quote},
 )
+Speaker = extract_class(
+    "xiaomusic/device_player.py", "XiaoMusicDevice", {"_get_audio_id"}, {"time": time}
+)
 
 
 class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
@@ -282,6 +285,40 @@ class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
         client._request = AsyncMock(return_value={"data": {"dailySongs": []}})
         with self.assertRaisesRegex(RuntimeError, "每日推荐"):
             await client.daily_recommendations()
+
+
+class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
+    async def test_music_id_requires_matching_title_and_artist(self):
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(
+            mina_request=AsyncMock(
+                return_value={
+                    "data": {
+                        "songList": [
+                            {
+                                "name": "Different",
+                                "artist": {"name": "Other"},
+                                "audioID": "wrong",
+                            },
+                            {
+                                "name": "Title-With-Hyphen",
+                                "artist": {"name": "Singer"},
+                                "audioID": "correct",
+                            },
+                        ]
+                    }
+                }
+            )
+        )
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+        self.assertEqual(
+            await player._get_audio_id("Title-With-Hyphen-Singer"), "correct"
+        )
+        self.assertEqual(await player._get_audio_id("Missing-Singer"), "fallback")
 
 
 if __name__ == "__main__":

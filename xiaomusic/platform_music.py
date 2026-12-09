@@ -517,9 +517,24 @@ class PlatformMusicService:
         if not isinstance(item, dict):
             return None
         if provider == "qq":
-            pid = item.get("tid") or item.get("id") or item.get("dirid")
-            name = item.get("title") or item.get("name") or item.get("dissname")
-            cover = item.get("cover") or item.get("imgurl") or item.get("picurl")
+            pid = (
+                item.get("tid")
+                or item.get("id")
+                or item.get("dirid")
+                or item.get("dirId")
+            )
+            name = (
+                item.get("title")
+                or item.get("name")
+                or item.get("dissname")
+                or item.get("dirName")
+            )
+            cover = (
+                item.get("cover")
+                or item.get("imgurl")
+                or item.get("picurl")
+                or item.get("picUrl")
+            )
             count = (
                 item.get("song_count")
                 or item.get("songnum")
@@ -544,6 +559,22 @@ class PlatformMusicService:
     async def list_playlists(self, provider):
         if provider == "qq":
             payload = await self._request(provider, "/user/playlist")
+            items = list(self._playlist_items(payload, provider))
+            offsets = set()
+            while payload.get("more"):
+                offset = payload.get("nextFavoriteOffset")
+                if (
+                    not isinstance(offset, int)
+                    or offset <= 0
+                    or offset in offsets
+                    or len(offsets) >= 100
+                ):
+                    raise RuntimeError("QQ 音乐歌单未能完整读取，请稍后重试")
+                offsets.add(offset)
+                payload = await self._request(
+                    provider, "/user/playlist", {"favoriteOffset": offset}
+                )
+                items.extend(self._playlist_items(payload, provider))
         elif provider == "netease":
             status = await self._request(provider, "/login/status")
             account = self._data(status).get("account") or {}
@@ -553,34 +584,49 @@ class PlatformMusicService:
             payload = await self._request(
                 provider, "/user/playlist", {"uid": uid, "limit": 1000}
             )
+            items = self._playlist_items(payload, provider)
         else:
             raise ValueError("不支持的音乐平台")
-        items = self._playlist_items(payload, provider)
         playlists = [self._normalize_playlist(item, provider) for item in items]
+        unique = {}
+        for playlist in playlists:
+            if playlist:
+                unique[playlist["id"]] = playlist
         return {
             "success": True,
             "provider": provider,
-            "data": [p for p in playlists if p],
+            "data": list(unique.values()),
         }
 
     async def playlist_detail(self, provider, playlist_id):
         if not playlist_id:
             raise ValueError("缺少歌单 ID")
         if provider == "qq":
-            payload = await self._request(
-                provider, "/user/playlist-detail", {"tid": playlist_id}
-            )
-            data = self._data(payload)
-            if isinstance(data, dict):
-                raw = (
-                    data.get("songlist")
-                    or data.get("songList")
-                    or data.get("list")
-                    or data.get("songs")
-                    or []
+            raw = []
+            for _page in range(100):
+                payload = await self._request(
+                    provider,
+                    "/user/playlist-detail",
+                    {"tid": playlist_id, "offset": len(raw), "limit": 100},
                 )
+                data = self._data(payload)
+                if isinstance(data, dict):
+                    batch = (
+                        data.get("songlist")
+                        or data.get("songList")
+                        or data.get("list")
+                        or data.get("songs")
+                        or []
+                    )
+                else:
+                    batch = data if isinstance(data, list) else []
+                raw.extend(batch)
+                if not isinstance(payload, dict) or not payload.get("more"):
+                    break
+                if not batch:
+                    raise RuntimeError("QQ 音乐歌单歌曲未能完整读取，请稍后重试")
             else:
-                raw = data if isinstance(data, list) else []
+                raise RuntimeError("QQ 音乐歌单歌曲过多，未能完整读取")
             songs = []
             for item in raw:
                 if not isinstance(item, dict):
