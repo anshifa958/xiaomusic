@@ -107,6 +107,8 @@ async def platform_play(data: dict):
         raise HTTPException(status_code=400, detail="请选择有效的小爱音箱")
     try:
         url = await platform_music_service.get_play_url(provider, str(song_id))
+        if provider == "qq":
+            url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
         return await xiaomusic.play_url(did=did, arg1=url)
     except Exception as exc:
         _raise_api_error(exc)
