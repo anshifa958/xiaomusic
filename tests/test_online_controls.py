@@ -600,6 +600,44 @@ class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
+    async def test_online_netease_matches_artist_with_hyphen_and_hides_unknown(self):
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(
+            mina_request=AsyncMock(
+                return_value={
+                    "data": {
+                        "songList": [
+                            {
+                                "name": "Song (Live)",
+                                "artist": {"name": "Top Barry;小宇-宋念宇"},
+                                "audioID": "matched",
+                            }
+                        ]
+                    }
+                }
+            )
+        )
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+        result = await player._get_audio_id(
+            "Song-Top Barry / 小宇-宋念宇",
+            hide_unmatched=True,
+            song_title="Song",
+            song_artist="Top Barry / 小宇-宋念宇",
+        )
+        self.assertEqual(result, "matched")
+        self.assertEqual(mina.mina_request.await_args.args[1]["query"], "Song")
+        unknown = await player._get_audio_id(
+            "Unknown-Artist",
+            hide_unmatched=True,
+            song_title="Unknown",
+            song_artist="Artist",
+        )
+        self.assertNotIn(unknown, ("matched", "fallback"))
+
     async def test_qq_numeric_id_takes_priority_and_falls_back_to_metadata(self):
         player = Speaker()
         player.config = SimpleNamespace(

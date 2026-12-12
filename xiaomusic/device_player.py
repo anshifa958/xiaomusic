@@ -863,14 +863,28 @@ class XiaoMusicDevice:
             self.log.exception(f"edge-tts 播放失败: {e}")
 
     async def group_player_play(
-        self, url, name="", hide_unmatched=False, qq_numeric_id=""
+        self,
+        url,
+        name="",
+        hide_unmatched=False,
+        qq_numeric_id="",
+        song_title=None,
+        song_artist=None,
     ):
         """同一组设备播放"""
         device_id_list = self.xiaomusic.device_manager.get_group_device_id_list(
             self.group_name
         )
         tasks = [
-            self.play_one_url(device_id, url, name, hide_unmatched, qq_numeric_id)
+            self.play_one_url(
+                device_id,
+                url,
+                name,
+                hide_unmatched,
+                qq_numeric_id,
+                song_title,
+                song_artist,
+            )
             for device_id in device_id_list
         ]
         results = await asyncio.gather(*tasks)
@@ -878,13 +892,24 @@ class XiaoMusicDevice:
         return results
 
     async def play_one_url(
-        self, device_id, url, name, hide_unmatched=False, qq_numeric_id=""
+        self,
+        device_id,
+        url,
+        name,
+        hide_unmatched=False,
+        qq_numeric_id="",
+        song_title=None,
+        song_artist=None,
     ):
         """在单个设备上播放URL"""
         ret = None
         try:
             audio_id = await self._get_audio_id(
-                name, hide_unmatched=hide_unmatched, qq_numeric_id=qq_numeric_id
+                name,
+                hide_unmatched=hide_unmatched,
+                qq_numeric_id=qq_numeric_id,
+                song_title=song_title,
+                song_artist=song_artist,
             )
             if self.config.continue_play:
                 ret = await self.auth_manager.mina_service.play_by_music_url(
@@ -911,7 +936,14 @@ class XiaoMusicDevice:
             self.log.exception(f"Execption {e}")
         return ret
 
-    async def _get_audio_id(self, name, hide_unmatched=False, qq_numeric_id=""):
+    async def _get_audio_id(
+        self,
+        name,
+        hide_unmatched=False,
+        qq_numeric_id="",
+        song_title=None,
+        song_artist=None,
+    ):
         """获取音频ID"""
         import re
         import secrets
@@ -944,14 +976,26 @@ class XiaoMusicDevice:
             if qq_numeric_id
             else name.casefold()
         )
+        if song_title is not None:
+            cache_key = repr(
+                (
+                    song_title.casefold(),
+                    (song_artist or "").casefold(),
+                    str(qq_numeric_id),
+                    bool(hide_unmatched),
+                )
+            )
         entry = cache.get(cache_key)
         if entry and entry[0] > time.monotonic():
             return entry[1] if entry[1] is not None else unmatched()
 
         try:
-            target_song, separator, target_artist = name.rpartition("-")
-            if not separator:
-                target_song, target_artist = name, ""
+            if song_title is not None:
+                target_song, target_artist = song_title, song_artist or ""
+            else:
+                target_song, separator, target_artist = name.rpartition("-")
+                if not separator:
+                    target_song, target_artist = name, ""
             target_song, target_artist = target_song.strip(), target_artist.strip()
 
             def artist_names(value):
@@ -988,6 +1032,8 @@ class XiaoMusicDevice:
                             resolved = str(song["audioID"])
                             cache[cache_key] = (time.monotonic() + 21600, resolved)
                             return resolved
+            if hide_unmatched and not expected_artists:
+                return unmatched()
             matched = False
             for query in queries:
                 params = {
@@ -1007,7 +1053,7 @@ class XiaoMusicDevice:
                     s_artist = str((song.get("artist") or {}).get("name") or "")
                     actual_artists = artist_names(s_artist)
                     if expected_artists:
-                        if qq_numeric_id:
+                        if hide_unmatched or qq_numeric_id:
                             if len(expected_artists & actual_artists) * 2 < len(
                                 expected_artists
                             ):
@@ -1018,19 +1064,11 @@ class XiaoMusicDevice:
                         audio_id = song.get("audioID") or audio_id
                         matched = bool(song.get("audioID"))
                         break
-                    if (
-                        qq_numeric_id
-                        and re.sub(
-                            r"\s*[（(]\s*live\s*[）)]\s*$", "", s_name, flags=re.I
-                        )
-                        .strip()
-                        .casefold()
-                        == re.sub(
-                            r"\s*[（(]\s*live\s*[）)]\s*$", "", target_song, flags=re.I
-                        )
-                        .strip()
-                        .casefold()
-                    ):
+                    if (hide_unmatched or qq_numeric_id) and re.sub(
+                        r"\s*[（(]\s*live\s*[）)]\s*$", "", s_name, flags=re.I
+                    ).strip().casefold() == re.sub(
+                        r"\s*[（(]\s*live\s*[）)]\s*$", "", target_song, flags=re.I
+                    ).strip().casefold():
                         alias_match = alias_match or song.get("audioID")
                         continue
                     # Some catalogues append an English translation, such as

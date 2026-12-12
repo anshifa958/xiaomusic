@@ -291,6 +291,8 @@ class XiaoMusic:
             kwargs.get("name", ""),
             hide_unmatched=bool(kwargs.get("_keep_platform_queue")),
             qq_numeric_id=kwargs.get("qq_numeric_id", ""),
+            song_title=kwargs.get("song_title"),
+            song_artist=kwargs.get("song_artist"),
         )
 
     # 口令:单曲循环
@@ -685,6 +687,8 @@ class XiaoMusic:
                     name=name,
                     _keep_platform_queue=True,
                     qq_numeric_id=song.get("qq_numeric_id", ""),
+                    song_title=title,
+                    song_artist=artist,
                 )
                 if not results or not any(self._platform_result_ok(r) for r in results):
                     raise RuntimeError("音箱没有确认播放请求")
