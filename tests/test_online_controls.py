@@ -624,6 +624,17 @@ class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
 
         mina.mina_request.return_value = result("六年 (Us)")
         self.assertEqual(await player._get_audio_id("六年-门尼"), "catalog")
+        mina.mina_request.return_value = result("六年 (Us)")
+        self.assertEqual(await player._get_audio_id("六年-门"), "fallback")
+        mina.mina_request.return_value = {
+            "data": {
+                "songList": [
+                    {"name": "Song", "artist": {"name": "A / B"}, "audioID": "duet"}
+                ]
+            }
+        }
+        self.assertEqual(await player._get_audio_id("Song-A / B"), "duet")
+        self.assertEqual(await player._get_audio_id("Song-A"), "fallback")
         for title in ("六年 (Live)", "六年 (Remix)", "六年 (Acoustic Version)"):
             mina.mina_request.return_value = result(title)
             self.assertEqual(await player._get_audio_id("六年-门尼"), "fallback")

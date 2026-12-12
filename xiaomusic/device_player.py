@@ -926,10 +926,15 @@ class XiaoMusicDevice:
             if not separator:
                 target_song, target_artist = name, ""
             target_song, target_artist = target_song.strip(), target_artist.strip()
-            first_artist = target_artist
-            for sep in [";", "；", ",", "，", "&", "、", "/"]:
-                first_artist = first_artist.replace(sep, "|")
-            first_artist = first_artist.split("|")[0].strip()
+
+            def artist_names(value):
+                return {
+                    part.strip().casefold()
+                    for part in re.split(r"[;；,，&、/]", value)
+                    if part.strip()
+                }
+
+            expected_artists = artist_names(target_artist)
 
             # 小米搜索把“歌名-歌手”当作整体时可能只返回歌手的其他歌。
             # 先按歌名搜索，再用歌手过滤；未找到时才尝试完整关键词。
@@ -950,10 +955,7 @@ class XiaoMusicDevice:
                 for song in song_list:
                     s_name = str(song.get("name") or "").strip()
                     s_artist = str((song.get("artist") or {}).get("name") or "")
-                    if (
-                        first_artist
-                        and first_artist.casefold() not in s_artist.casefold()
-                    ):
+                    if expected_artists and expected_artists != artist_names(s_artist):
                         continue
                     if target_song.casefold() == s_name.casefold():
                         audio_id = song.get("audioID") or audio_id
