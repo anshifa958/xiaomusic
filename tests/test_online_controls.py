@@ -600,6 +600,34 @@ class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
+    async def test_translated_title_uses_catalog_id_but_not_other_versions(self):
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(mina_request=AsyncMock())
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+
+        def result(title):
+            return {
+                "data": {
+                    "songList": [
+                        {
+                            "name": title,
+                            "artist": {"name": "门尼"},
+                            "audioID": "catalog",
+                        }
+                    ]
+                }
+            }
+
+        mina.mina_request.return_value = result("六年 (Us)")
+        self.assertEqual(await player._get_audio_id("六年-门尼"), "catalog")
+        for title in ("六年 (Live)", "六年 (Remix)", "六年 (Acoustic Version)"):
+            mina.mina_request.return_value = result(title)
+            self.assertEqual(await player._get_audio_id("六年-门尼"), "fallback")
+
     async def test_music_id_requires_matching_title_and_artist(self):
         player = Speaker()
         player.config = SimpleNamespace(

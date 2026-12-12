@@ -906,6 +906,8 @@ class XiaoMusicDevice:
 
     async def _get_audio_id(self, name):
         """获取音频ID"""
+        import re
+
         audio_id = self.config.use_music_audio_id or "1582971365183456177"
         if not (self.config.use_music_api or self.config.continue_play):
             return str(audio_id)
@@ -944,16 +946,35 @@ class XiaoMusicDevice:
                     "/music/search", params
                 )
                 song_list = response.get("data", {}).get("songList", [])
+                alias_match = None
                 for song in song_list:
-                    s_name = song.get("name", "")
-                    s_artist = song.get("artist", {}).get("name", "")
-                    if target_song.casefold() == s_name.strip().casefold():
-                        if (
-                            not first_artist
-                            or first_artist.casefold() in s_artist.casefold()
+                    s_name = str(song.get("name") or "").strip()
+                    s_artist = str((song.get("artist") or {}).get("name") or "")
+                    if (
+                        first_artist
+                        and first_artist.casefold() not in s_artist.casefold()
+                    ):
+                        continue
+                    if target_song.casefold() == s_name.casefold():
+                        audio_id = song.get("audioID") or audio_id
+                        break
+                    # Some catalogues append an English translation, such as
+                    # 六年 (Us). Do not collapse live, remix or other versions.
+                    suffix = re.fullmatch(
+                        r"(.+?)\s*[（(]([A-Za-z][A-Za-z0-9 .&'/-]{0,35})[）)]", s_name
+                    )
+                    if (
+                        suffix
+                        and suffix.group(1).strip().casefold() == target_song.casefold()
+                    ):
+                        alias = suffix.group(2).casefold()
+                        if not re.search(
+                            r"\b(live|remix|mix|version|ver|remaster|acoustic|edit|demo|instrumental|karaoke|cover|radio|feat|ft)\b",
+                            alias,
                         ):
-                            audio_id = song.get("audioID") or audio_id
-                            break
+                            alias_match = alias_match or song.get("audioID")
+                else:
+                    audio_id = alias_match or audio_id
                 if audio_id != (
                     self.config.use_music_audio_id or "1582971365183456177"
                 ):
