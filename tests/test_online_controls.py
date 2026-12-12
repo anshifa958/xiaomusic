@@ -802,10 +802,10 @@ class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
             }
         }
         self.assertEqual(
-            await player._get_audio_id("Duet-A / B", qq_numeric_id="101"), "fallback"
+            await player._get_audio_id("Duet-A / B", qq_numeric_id="101"), "wrong"
         )
 
-    async def test_translated_title_uses_catalog_id_but_not_other_versions(self):
+    async def test_bracketed_titles_use_catalog_id(self):
         player = Speaker()
         player.config = SimpleNamespace(
             use_music_audio_id="fallback", use_music_api=True, continue_play=False
@@ -843,7 +843,10 @@ class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
         for title in ("六年 (Live)", "六年 (Remix)", "六年 (Acoustic Version)"):
             player._online_audio_id_cache.clear()
             mina.mina_request.return_value = result(title)
-            self.assertEqual(await player._get_audio_id("六年-门尼"), "fallback")
+            self.assertEqual(await player._get_audio_id("六年-门尼"), "catalog")
+        player._online_audio_id_cache.clear()
+        mina.mina_request.return_value = result("不同歌曲")
+        self.assertEqual(await player._get_audio_id("六年-门尼"), "fallback")
         count = mina.mina_request.await_count
         first = await player._get_audio_id("六年-门尼", hide_unmatched=True)
         second = await player._get_audio_id("六年-门尼", hide_unmatched=True)

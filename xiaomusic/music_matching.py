@@ -1,0 +1,65 @@
+"""Normalize song and artist metadata from different music platforms."""
+
+import re
+import unicodedata
+
+_BRACKETS = {
+    "(": ")",
+    "[": "]",
+    "{": "}",
+    "<": ">",
+    "【": "】",
+    "《": "》",
+    "「": "」",
+    "『": "』",
+    "〈": "〉",
+    "〔": "〕",
+    "〖": "〗",
+    "⟨": "⟩",
+    "⟪": "⟫",
+    "⦅": "⦆",
+    "〘": "〙",
+    "〚": "〛",
+    "〝": "〞",
+}
+_SEPARATORS = re.compile(
+    r"\s*(?:[^\w\s]+|_+|\b(?:feat(?:uring)?|ft)\b\.?)\s*",
+    re.I,
+)
+
+
+def strip_song_brackets(value):
+    """Remove balanced bracketed content, including nested groups anywhere."""
+    value = unicodedata.normalize("NFKC", str(value or ""))
+    stack = []
+    spans = []
+    for index, char in enumerate(value):
+        if char in _BRACKETS:
+            stack.append((char, index))
+        elif stack and char == _BRACKETS[stack[-1][0]]:
+            _, start = stack.pop()
+            spans.append((start, index + 1))
+    removed = set()
+    for start, end in spans:
+        removed.update(range(start, end))
+    return re.sub(
+        r"\s+", " ", "".join(c for i, c in enumerate(value) if i not in removed)
+    ).strip()
+
+
+def song_key(value):
+    return strip_song_brackets(value).casefold()
+
+
+def artist_names(value):
+    value = unicodedata.normalize("NFKC", str(value or ""))
+    return {
+        part.strip().casefold() for part in _SEPARATORS.split(value) if part.strip()
+    }
+
+
+def artists_match(expected, actual, *, partial=True):
+    left, right = artist_names(expected), artist_names(actual)
+    if not left:
+        return False
+    return len(left & right) * 2 >= len(left) if partial else left == right

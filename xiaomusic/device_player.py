@@ -950,9 +950,9 @@ class XiaoMusicDevice:
         cross_qq=False,
     ):
         """获取音频ID"""
-        import re
         import secrets
-        import unicodedata
+
+        from xiaomusic.music_matching import artist_names, song_key, strip_song_brackets
 
         audio_id = self.config.use_music_audio_id or "1582971365183456177"
 
@@ -1004,18 +1004,17 @@ class XiaoMusicDevice:
                     target_song, target_artist = name, ""
             target_song, target_artist = target_song.strip(), target_artist.strip()
 
-            def artist_names(value):
-                return {
-                    unicodedata.normalize("NFKC", part).strip().casefold()
-                    for part in re.split(r"[;；,，&＆、/／]", value)
-                    if part.strip()
-                }
-
             expected_artists = artist_names(target_artist)
 
             # 小米搜索把“歌名-歌手”当作整体时可能只返回歌手的其他歌。
             # 先按歌名搜索，再用歌手过滤；未找到时才尝试完整关键词。
-            queries = [target_song] if target_song == name else [target_song, name]
+            queries = list(
+                dict.fromkeys(
+                    q
+                    for q in (strip_song_brackets(target_song), target_song, name)
+                    if q
+                )
+            )
             if qq_numeric_id:
                 for query in queries:
                     response = await self.auth_manager.mina_service.mina_request(
@@ -1070,28 +1069,10 @@ class XiaoMusicDevice:
                         audio_id = song.get("audioID") or audio_id
                         matched = bool(song.get("audioID"))
                         break
-                    if (hide_unmatched or qq_numeric_id) and re.sub(
-                        r"\s*[（(]\s*live\s*[）)]\s*$", "", s_name, flags=re.I
-                    ).strip().casefold() == re.sub(
-                        r"\s*[（(]\s*live\s*[）)]\s*$", "", target_song, flags=re.I
-                    ).strip().casefold():
-                        alias_match = alias_match or song.get("audioID")
-                        continue
-                    # Some catalogues append an English translation, such as
-                    # 六年 (Us). Do not collapse live, remix or other versions.
-                    suffix = re.fullmatch(
-                        r"(.+?)\s*[（(]([A-Za-z][A-Za-z0-9 .&'/-]{0,35})[）)]", s_name
-                    )
-                    if (
-                        suffix
-                        and suffix.group(1).strip().casefold() == target_song.casefold()
+                    if song_key(target_song) and song_key(target_song) == song_key(
+                        s_name
                     ):
-                        alias = suffix.group(2).casefold()
-                        if not re.search(
-                            r"\b(live|remix|mix|version|ver|remaster|acoustic|edit|demo|instrumental|karaoke|cover|radio|feat|ft|music\s*box|orgel)\b",
-                            alias,
-                        ):
-                            alias_match = alias_match or song.get("audioID")
+                        alias_match = alias_match or song.get("audioID")
                 else:
                     audio_id = alias_match or audio_id
                     matched = bool(alias_match)
@@ -1103,18 +1084,9 @@ class XiaoMusicDevice:
 
                 try:
                     search = await platform_music_service.search(
-                        "qq", target_song, limit=20
+                        "qq", strip_song_brackets(target_song) or target_song, limit=20
                     )
                     candidates = []
-
-                    def without_live(value):
-                        return (
-                            re.sub(
-                                r"\s*[（(]\s*live\s*[）)]\s*$", "", value, flags=re.I
-                            )
-                            .strip()
-                            .casefold()
-                        )
 
                     for candidate in search.get("data", []):
                         candidate_title = str(candidate.get("title") or "").strip()
@@ -1122,8 +1094,8 @@ class XiaoMusicDevice:
                         numeric_id = str(candidate.get("qq_numeric_id") or "")
                         if (
                             numeric_id.isdigit()
-                            and without_live(candidate_title)
-                            == without_live(target_song)
+                            and bool(song_key(target_song))
+                            and song_key(candidate_title) == song_key(target_song)
                             and len(expected_artists & artists) * 2
                             >= len(expected_artists)
                         ):
