@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from xiaomusic.native_queue import build_native_queue
 from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
@@ -600,6 +600,89 @@ class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
+    async def test_netease_single_can_resolve_by_qq_id_after_name_failure(self):
+        from xiaomusic.platform_music import platform_music_service
+
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(
+            mina_request=AsyncMock(
+                side_effect=[
+                    {"data": {"songList": []}},
+                    {"data": {"songList": []}},
+                    {
+                        "data": {
+                            "songList": [
+                                {
+                                    "origin": "xiaowei",
+                                    "originSongID": "42",
+                                    "audioID": "matched",
+                                }
+                            ]
+                        }
+                    },
+                ]
+            )
+        )
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+        with patch.object(
+            platform_music_service,
+            "search",
+            new=AsyncMock(
+                return_value={
+                    "data": [
+                        {"title": "Song", "artist": "A / B", "qq_numeric_id": "42"}
+                    ]
+                }
+            ),
+        ):
+            result = await player._get_audio_id(
+                "Song-A / B",
+                hide_unmatched=True,
+                song_title="Song",
+                song_artist="A / B",
+                cross_qq=True,
+            )
+        self.assertEqual(result, "matched")
+
+    async def test_netease_qq_search_ambiguity_is_not_guessed(self):
+        from xiaomusic.platform_music import platform_music_service
+
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(
+            mina_request=AsyncMock(return_value={"data": {"songList": []}})
+        )
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+        with patch.object(
+            platform_music_service,
+            "search",
+            new=AsyncMock(
+                return_value={
+                    "data": [
+                        {"title": "Song", "artist": "A", "qq_numeric_id": "1"},
+                        {"title": "Song", "artist": "A", "qq_numeric_id": "2"},
+                    ]
+                }
+            ),
+        ):
+            result = await player._get_audio_id(
+                "Song-A",
+                hide_unmatched=True,
+                song_title="Song",
+                song_artist="A",
+                cross_qq=True,
+            )
+        self.assertNotEqual(result, "fallback")
+        self.assertTrue(result.isdigit())
+        self.assertEqual(mina.mina_request.await_count, 2)
+
     async def test_online_netease_matches_artist_with_hyphen_and_hides_unknown(self):
         player = Speaker()
         player.config = SimpleNamespace(

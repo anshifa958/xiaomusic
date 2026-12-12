@@ -293,6 +293,7 @@ class XiaoMusic:
             qq_numeric_id=kwargs.get("qq_numeric_id", ""),
             song_title=kwargs.get("song_title"),
             song_artist=kwargs.get("song_artist"),
+            cross_qq=kwargs.get("cross_qq", False),
         )
 
     # 口令:单曲循环
@@ -709,6 +710,13 @@ class XiaoMusic:
                     qq_numeric_id=song.get("qq_numeric_id", ""),
                     song_title=title,
                     song_artist=artist,
+                    cross_qq=(
+                        queue["provider"] == "netease"
+                        and get_voice_provider(
+                            getattr(self.config, "conf_path", "conf")
+                        )
+                        == "netease"
+                    ),
                 )
                 if not results or not any(self._platform_result_ok(r) for r in results):
                     raise RuntimeError("音箱没有确认播放请求")

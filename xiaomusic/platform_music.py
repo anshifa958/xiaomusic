@@ -336,6 +336,7 @@ class PlatformMusicService:
                             or item.get("id")
                             or ""
                         ),
+                        "qq_numeric_id": str(item.get("id") or ""),
                         "title": item.get("name") or item.get("title") or "",
                         "artist": self._format_artists(
                             item.get("singerName")

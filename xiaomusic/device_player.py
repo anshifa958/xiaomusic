@@ -870,6 +870,7 @@ class XiaoMusicDevice:
         qq_numeric_id="",
         song_title=None,
         song_artist=None,
+        cross_qq=False,
     ):
         """同一组设备播放"""
         device_id_list = self.xiaomusic.device_manager.get_group_device_id_list(
@@ -884,6 +885,7 @@ class XiaoMusicDevice:
                 qq_numeric_id,
                 song_title,
                 song_artist,
+                cross_qq,
             )
             for device_id in device_id_list
         ]
@@ -900,6 +902,7 @@ class XiaoMusicDevice:
         qq_numeric_id="",
         song_title=None,
         song_artist=None,
+        cross_qq=False,
     ):
         """在单个设备上播放URL"""
         ret = None
@@ -910,6 +913,7 @@ class XiaoMusicDevice:
                 qq_numeric_id=qq_numeric_id,
                 song_title=song_title,
                 song_artist=song_artist,
+                cross_qq=cross_qq,
             )
             if self.config.continue_play:
                 ret = await self.auth_manager.mina_service.play_by_music_url(
@@ -943,6 +947,7 @@ class XiaoMusicDevice:
         qq_numeric_id="",
         song_title=None,
         song_artist=None,
+        cross_qq=False,
     ):
         """获取音频ID"""
         import re
@@ -983,6 +988,7 @@ class XiaoMusicDevice:
                     (song_artist or "").casefold(),
                     str(qq_numeric_id),
                     bool(hide_unmatched),
+                    bool(cross_qq),
                 )
             )
         entry = cache.get(cache_key)
@@ -1091,6 +1097,62 @@ class XiaoMusicDevice:
                     matched = bool(alias_match)
                 if matched:
                     break
+
+            if not matched and cross_qq and expected_artists:
+                from xiaomusic.platform_music import platform_music_service
+
+                try:
+                    search = await platform_music_service.search(
+                        "qq", target_song, limit=20
+                    )
+                    candidates = []
+
+                    def without_live(value):
+                        return (
+                            re.sub(
+                                r"\s*[（(]\s*live\s*[）)]\s*$", "", value, flags=re.I
+                            )
+                            .strip()
+                            .casefold()
+                        )
+
+                    for candidate in search.get("data", []):
+                        candidate_title = str(candidate.get("title") or "").strip()
+                        artists = artist_names(str(candidate.get("artist") or ""))
+                        numeric_id = str(candidate.get("qq_numeric_id") or "")
+                        if (
+                            numeric_id.isdigit()
+                            and without_live(candidate_title)
+                            == without_live(target_song)
+                            and len(expected_artists & artists) * 2
+                            >= len(expected_artists)
+                        ):
+                            candidates.append((numeric_id, candidate_title))
+                    unique_ids = {candidate[0] for candidate in candidates}
+                    if len(unique_ids) == 1:
+                        target_id, candidate_title = candidates[0]
+                        response = await self.auth_manager.mina_service.mina_request(
+                            "/music/search",
+                            {
+                                "query": candidate_title,
+                                "queryType": 1,
+                                "offset": 0,
+                                "count": 12,
+                                "timestamp": time.time_ns() // 1000,
+                            },
+                        )
+                        ids = {
+                            str(item["audioID"])
+                            for item in response.get("data", {}).get("songList", [])
+                            if item.get("origin") == "xiaowei"
+                            and str(item.get("originSongID") or "") == target_id
+                            and item.get("audioID")
+                        }
+                        if len(ids) == 1:
+                            audio_id = next(iter(ids))
+                            matched = True
+                except Exception as exc:
+                    self.log.warning("QQ 音乐单曲 ID 匹配失败：%s", type(exc).__name__)
 
             self.log.debug(f"_get_audio_id. name: {name} 最终使用的 songId:{audio_id}")
 
