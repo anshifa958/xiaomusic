@@ -155,8 +155,10 @@
               }
             };
             const resize = () => {
+              doc.documentElement.style.setProperty('--frame-available-height', `${Math.max(0, window.innerHeight - Math.max(0, frame.getBoundingClientRect().top))}px`);
               if (doc.body) frame.style.height = Math.max(720, doc.body.scrollHeight + 60) + "px";
             };
+            window.addEventListener("resize", resize);
             if (parentDevice && onlineDevice) {
               parentDevice.addEventListener("change", () => syncSelection(parentDevice, onlineDevice, false));
               onlineDevice.addEventListener("change", () => syncSelection(onlineDevice, parentDevice, true));

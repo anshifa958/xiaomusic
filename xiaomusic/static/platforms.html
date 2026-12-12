@@ -18,7 +18,11 @@ p { line-height:1.5; } .muted,small { color:#78808d; }
 button,input,select { font:inherit; border:1px solid #e4e8ed; background:#f7f8fa; color:#313743; padding:10px 14px; border-radius:10px; }
 button { cursor:pointer; font-weight:600; transition:background .2s,transform .2s; } button:hover { background:#eaf8ef; transform:translateY(-1px); }
 button:focus-visible,input:focus-visible,select:focus-visible { outline:3px solid #76dca3; outline-offset:2px; }
-.grid .card > button:first-of-type { background:#242c37; border-color:#242c37; color:white; }
+.platform-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.platform-top .platform-heading { margin:0; }
+.platform-actions { display:flex; gap:4px; flex-wrap:wrap; }
+.platform-actions button:first-child { background:#242c37; border-color:#242c37; color:white; }
+.platform-actions button { padding:7px 9px; }
 .grid button { font-size:13px; margin:3px 5px 0 0; } .status { min-height:20px; font-size:13px; color:#818995; }
 .qr { display:block; width:200px; height:200px; object-fit:contain; margin:16px auto; } .qr[hidden] { display:none; }
 .search { display:flex; gap:10px; margin:22px 0 12px; padding:8px; background:#fff; border:1px solid #e9edf0; border-radius:15px; box-shadow:0 8px 22px rgba(42,51,64,.04); }
@@ -28,7 +32,7 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 .song img { width:54px; height:54px; object-fit:cover; border-radius:10px; background:#f0f2f4; } .song div { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; } .song strong { font-size:14px; } .song small { display:inline-block; margin-top:5px; font-size:12px; }
 .preference { display:block; margin:12px 0 -15px; color:#78808d; font-size:12px; font-weight:600; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden], .playlist-list-view[hidden] { display:none; } .playlist-heading { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #edf0f2; margin-top:20px; padding-top:16px; } .playlist-heading h3 { margin:0; } .playlist-heading button, .detail-header button { font-size:12px; padding:7px 10px; } .playlist-list { margin-top:8px; } .playlist-list .song { gap:8px; } .playlist-list .song img { width:42px; height:42px; } .playlist-list .song button { padding:8px; } .detail-header { display:flex; justify-content:space-between; align-items:flex-start; } .detail-header p { margin:0 0 14px; font-size:12px; }
 .song button { white-space:nowrap; font-size:12px; color:#15965a; background:#edf9f2; border:0; }
-.playlist-list, .playlist-songs { max-height:430px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#c5d0ca transparent; }
+.playlist-list, .playlist-songs { max-height:clamp(160px, calc(var(--frame-available-height, 760px) - 280px), 430px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#c5d0ca transparent; }
 .playlist-list::-webkit-scrollbar, .playlist-songs::-webkit-scrollbar { width:6px; }
 .playlist-list::-webkit-scrollbar-thumb, .playlist-songs::-webkit-scrollbar-thumb { background:#c5d0ca; border-radius:6px; }
 @media(max-width:560px) { .grid { grid-template-columns:1fr; } .card { padding:17px; } h1 { font-size:22px; } .search { gap:2px; } .search select { max-width:110px; padding:8px 4px; } .search button { padding:9px 15px; } }
@@ -46,9 +50,9 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 <div id="results"></div>
 <div class="grid">
   <section class="card" data-provider="qq">
-    <div class="platform-heading"><h2>QQ 音乐</h2><span class="status" id="qq-status">正在检查登录状态…</span></div>
-    <button onclick="startQr('qq')">QQ 音乐扫码登录</button>
-    <button onclick="logout('qq')">退出登录</button>
+    <div class="platform-top"><div class="platform-heading"><h2>QQ 音乐</h2><span class="status" id="qq-status">正在检查登录状态…</span></div>
+    <div class="platform-actions"><button onclick="startQr('qq')">扫码登录</button>
+    <button onclick="logout('qq')">退出登录</button></div></div>
     <img class="qr" id="qq-qr" alt="QQ 音乐登录二维码" hidden>
     <p class="status" id="qq-qr-status"></p>
     <div id="qq-list-view" class="playlist-list-view">
@@ -61,9 +65,9 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
     </section>
   </section>
   <section class="card" data-provider="netease">
-    <div class="platform-heading"><h2>网易云音乐</h2><span class="status" id="netease-status">正在检查登录状态…</span></div>
-    <button onclick="startQr('netease')">网易云音乐扫码登录</button>
-    <button onclick="logout('netease')">退出登录</button>
+    <div class="platform-top"><div class="platform-heading"><h2>网易云音乐</h2><span class="status" id="netease-status">正在检查登录状态…</span></div>
+    <div class="platform-actions"><button onclick="startQr('netease')">扫码登录</button>
+    <button onclick="logout('netease')">退出登录</button></div></div>
     <img class="qr" id="netease-qr" alt="网易云音乐登录二维码" hidden>
     <p class="status" id="netease-qr-status"></p>
     <div id="netease-list-view" class="playlist-list-view">
