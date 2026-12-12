@@ -4,3 +4,5 @@
 **/*.pyc
 .venv
 .pytest_cache
+vendor/netease-api/README.MD
+vendor/qq-music-api/README.md

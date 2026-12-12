@@ -12,7 +12,6 @@ from logging.handlers import RotatingFileHandler
 import aiohttp
 
 from xiaomusic import __version__
-from xiaomusic.analytics import Analytics
 from xiaomusic.auth import AuthManager
 from xiaomusic.command_handler import CommandHandler
 from xiaomusic.config import Config
@@ -162,9 +161,6 @@ class XiaoMusic:
             xiaomusic_instance=self,
         )
 
-        # 启动统计
-        self.analytics = Analytics(self.log, self.config)
-
         # 订阅配置变更事件
         self.event_bus.subscribe(CONFIG_CHANGED, self.save_cur_config)
         self.event_bus.subscribe(DEVICE_CONFIG_CHANGED, self.save_cur_config)
@@ -227,11 +223,6 @@ class XiaoMusic:
         console_handler.setFormatter(formatter)
         self.log.addHandler(console_handler)
 
-    async def analytics_task_daily(self):
-        while True:
-            await self.analytics.send_daily_event()
-            await asyncio.sleep(3600)
-
     def start_file_watch(self):
         """Local music watching is unavailable in the online-only edition."""
         return None
@@ -243,14 +234,9 @@ class XiaoMusic:
         self.log.info("run_forever start")
         self.music_library.try_gen_all_music_tag()  # 事件循环开始后调用一次
         self.crontab.start()
-        await asyncio.create_task(self.analytics.send_startup_event())
         # 取配置 enable_file_watch 循环开始时调用一次，控制目录监控开关
         if self.config.enable_file_watch:
             self.start_file_watch()
-        analytics_task = asyncio.create_task(self.analytics_task_daily())
-        assert (
-            analytics_task is not None
-        )  # to keep the reference to task, do not remove this
         await self.auth_manager.init_all_data()
         # 启动对话循环，传递回调函数
         await self.conversation_poller.run_conversation_loop(

@@ -60,6 +60,12 @@ COPY pyproject.toml README.md package.json ./
 # 安装Python和Node.js依赖
 RUN pdm install --prod --no-editable -v
 RUN npm install --loglevel=verbose
+# Documentation and developer-only JavaScript artifacts are unnecessary at runtime.
+# Keep license, notice and attribution files for bundled dependencies.
+RUN find /app/.venv /app/node_modules -type f \
+    \( -iname '*.md' -o -iname '*.d.ts' -o -iname '*.map' \) \
+    ! -iname 'license*' ! -iname 'licence*' ! -iname 'notice*' \
+    ! -iname 'copying*' ! -iname 'attribution*' -delete
 
 # 复制应用代码
 COPY xiaomusic/ ./xiaomusic/

@@ -581,7 +581,6 @@ class XiaoMusicDevice:
         # 获取音频时长
         sec = await self.xiaomusic.music_library.get_music_duration(name, cur_playlist)
         self._duration = sec
-        await self.xiaomusic.analytics.send_play_event(name, sec, self.hardware)
 
         # Missing metadata is not a playback failure. Without a duration we
         # cannot schedule a timed next track; leave the speaker playing.

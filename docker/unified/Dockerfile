@@ -5,6 +5,10 @@ WORKDIR /app
 COPY vendor/qq-music-api /src/qq-music-api
 RUN npm pack /src/qq-music-api --pack-destination /tmp --ignore-scripts \
     && npm install --omit=dev --no-audit --no-fund --ignore-scripts /tmp/*.tgz \
+    && find /app/node_modules -type f \
+       \( -iname '*.md' -o -iname '*.d.ts' -o -iname '*.map' \) \
+       ! -iname 'license*' ! -iname 'licence*' ! -iname 'notice*' \
+       ! -iname 'copying*' ! -iname 'attribution*' -delete \
     && mkdir -p /app/.auth-state \
     && chown -R node:node /app
 
@@ -16,6 +20,11 @@ USER node
 WORKDIR /app
 COPY --chown=node:node vendor/netease-api /app
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+RUN find /app/node_modules -type f \
+    \( -iname '*.md' -o -iname '*.d.ts' -o -iname '*.map' \) \
+    ! -iname 'license*' ! -iname 'licence*' ! -iname 'notice*' \
+    ! -iname 'copying*' ! -iname 'attribution*' -delete \
+    && rm -f /app/README.MD
 
 FROM ${BASE_IMAGE}
 COPY --from=qq /app/node_modules /opt/xiaomusic-qq/node_modules

@@ -15,7 +15,9 @@ Their runtime dependencies are still installed from npm during the build.
   internal registration helpers are retained. The static site, development
   files and unrelated routes are omitted; four unused direct dependencies
   (`gzip`, `music-metadata`, `xml2js`, `yargs`) are removed. `jsdom` remains
-  because the token registration helpers need it.
+  because the token registration helpers need it. Song URL unblocking and file
+  uploads are not used by XiaoMusic, so those paths and their dependencies are
+  also removed.
 
 Update these copies deliberately and test login, search, playlists, and playback
 before publishing a new image.

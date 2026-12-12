@@ -7,7 +7,6 @@ const packageJSON = require('./package.json')
 const exec = require('child_process').exec
 const cache = require('./util/apicache').middleware
 const { cookieToJson, getCookieHeader, hasCookie } = require('./util/index')
-const fileUpload = require('express-fileupload')
 const decode = require('safe-decode-uri-component')
 const logger = require('./util/logger.js')
 const { APP_CONF } = require('./util/config.json')
@@ -241,23 +240,10 @@ async function constructServer(moduleDefs) {
    * Body Parser and File Upload
    */
   const MAX_UPLOAD_SIZE_MB = 500
-  const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 
   app.use(express.json({ limit: `${MAX_UPLOAD_SIZE_MB}mb` }))
   app.use(
     express.urlencoded({ extended: false, limit: `${MAX_UPLOAD_SIZE_MB}mb` }),
-  )
-
-  app.use(
-    fileUpload({
-      limits: {
-        fileSize: MAX_UPLOAD_SIZE_BYTES,
-      },
-      useTempFiles: true,
-      tempFileDir: require('os').tmpdir(),
-      abortOnLimit: true,
-      parseNested: true,
-    }),
   )
 
   /**
@@ -294,17 +280,12 @@ async function constructServer(moduleDefs) {
 
       const queryCookie = req.query && req.query.cookie
       const bodyCookie = req.body && req.body.cookie
-      const fileCookie = req.files && req.files.cookie
-      const cookie = hasCookie(fileCookie)
-        ? fileCookie
-        : hasCookie(bodyCookie)
-          ? bodyCookie
-          : hasCookie(queryCookie)
-            ? queryCookie
-            : req.cookies
-      const query = Object.assign({}, req.query, req.body, req.files, {
-        cookie,
-      })
+      const cookie = hasCookie(bodyCookie)
+        ? bodyCookie
+        : hasCookie(queryCookie)
+          ? queryCookie
+          : req.cookies
+      const query = Object.assign({}, req.query, req.body, { cookie })
 
       try {
         let usedCrypto = ''
@@ -338,35 +319,6 @@ async function constructServer(moduleDefs) {
         logger.info(
           `Request Success: [${displayCrypto}] ${decode(req.originalUrl)}`,
         )
-
-        // 夹带私货部分：如果开启了通用解锁，并且是获取歌曲URL的接口，则尝试解锁（如果需要的话）ヾ(≧▽≦*)o
-        if (
-          req.baseUrl === '/song/url/v1' &&
-          process.env.ENABLE_GENERAL_UNBLOCK === 'true'
-        ) {
-          const song = moduleResponse.body.data[0]
-          if (
-            song.freeTrialInfo !== null ||
-            !song.url ||
-            [1, 4].includes(song.fee)
-          ) {
-            const {
-              matchID,
-            } = require('@neteasecloudmusicapienhanced/unblockmusic-utils')
-            logger.info('Starting unblock(uses general unblock):', req.query.id)
-            const result = await matchID(req.query.id)
-            song.url = result.data.url
-            song.freeTrialInfo = null
-            logger.info('Unblock success! url:', song.url)
-          }
-          if (song.url && song.url.includes('kuwo')) {
-            const proxy = process.env.PROXY_URL
-            const useProxy = process.env.ENABLE_PROXY || 'false'
-            if (useProxy === 'true' && proxy) {
-              song.proxyUrl = proxy + song.url
-            }
-          }
-        }
 
         const cookies = moduleResponse.cookie
         if (!query.noCookie) {
