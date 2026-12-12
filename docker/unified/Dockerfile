@@ -15,6 +15,8 @@ USER node
 WORKDIR /app
 RUN git clone --depth 1 --branch v4.42.0 https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced.git /app
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+# Git history and repository tooling are not needed by the running API.
+RUN rm -rf .git .github .codegraph module_example
 
 FROM ${BASE_IMAGE}
 COPY --from=qq /app/node_modules /opt/xiaomusic-qq/node_modules

@@ -77,14 +77,12 @@ RUN if [ -f /etc/alpine-release ]; then \
         # Alpine运行时依赖
         apk add --no-cache \
         ffmpeg \
-        nodejs \
-        npm; \
+        nodejs; \
     else \
         # Debian运行时依赖
         apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
         nodejs \
-        npm \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 

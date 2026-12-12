@@ -1,0 +1,74 @@
+name: Build slim branch image
+
+on:
+  push:
+    branches: ["codex/remote-playback-slim"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Define image names
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Build and push base image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.image.outputs.name }}:slim-base-${{ github.sha }}
+      - name: Build and load unified image for testing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/unified/Dockerfile
+          platforms: linux/amd64
+          load: true
+          build-args: |
+            BASE_IMAGE=${{ steps.image.outputs.name }}:slim-base-${{ github.sha }}
+          tags: ${{ steps.image.outputs.name }}:slim-${{ github.sha }}
+      - name: Verify startup and local API listeners
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:slim-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker run -d --name slim-smoke "$IMAGE"
+          trap 'docker logs slim-smoke; docker rm -f slim-smoke' EXIT
+          for attempt in $(seq 1 60); do
+            if docker exec slim-smoke python3 -c 'import socket; [socket.create_connection(("127.0.0.1", p), timeout=1).close() for p in (3000, 3200, 8090)]'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Publish tested image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:slim-${{ github.sha }}
+        run: docker push "$IMAGE"
+      - name: Prepare release archive
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}:slim-${{ github.sha }}
+        run: docker save "$IMAGE" | gzip > xiaomusic-slim-amd64.tar.gz
+      - name: Publish branch prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: slim-${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          name: Slim image ${{ github.sha }}
+          prerelease: true
+          generate_release_notes: false
+          body: "Test build of the remote playback slim branch. Image: ghcr.io/${{ github.repository }}:slim-${{ github.sha }}"
+          files: xiaomusic-slim-amd64.tar.gz
