@@ -287,7 +287,9 @@ class XiaoMusic:
         self.log.info(f"手动推送链接：{arg1}")
         url = arg1
         return await self.device_manager.devices[did].group_player_play(
-            url, kwargs.get("name", "")
+            url,
+            kwargs.get("name", ""),
+            hide_unmatched=bool(kwargs.get("_keep_platform_queue")),
         )
 
     # 口令:单曲循环

@@ -14,7 +14,7 @@ async def build_native_queue(songs, device, base_url):
         artist = str(song.get("artist") or "").strip()
         name = f"{title}-{artist}" if artist else title
         async with limiter:
-            return await device._get_audio_id(name)
+            return await device._get_audio_id(name, hide_unmatched=True)
 
     ids = [
         str(value) for value in await asyncio.gather(*(lookup(song) for song in songs))

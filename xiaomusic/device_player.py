@@ -862,23 +862,24 @@ class XiaoMusicDevice:
         except Exception as e:
             self.log.exception(f"edge-tts 播放失败: {e}")
 
-    async def group_player_play(self, url, name=""):
+    async def group_player_play(self, url, name="", hide_unmatched=False):
         """同一组设备播放"""
         device_id_list = self.xiaomusic.device_manager.get_group_device_id_list(
             self.group_name
         )
         tasks = [
-            self.play_one_url(device_id, url, name) for device_id in device_id_list
+            self.play_one_url(device_id, url, name, hide_unmatched)
+            for device_id in device_id_list
         ]
         results = await asyncio.gather(*tasks)
         self.log.info(f"group_player_play {url} {device_id_list} {results}")
         return results
 
-    async def play_one_url(self, device_id, url, name):
+    async def play_one_url(self, device_id, url, name, hide_unmatched=False):
         """在单个设备上播放URL"""
         ret = None
         try:
-            audio_id = await self._get_audio_id(name)
+            audio_id = await self._get_audio_id(name, hide_unmatched=hide_unmatched)
             if self.config.continue_play:
                 ret = await self.auth_manager.mina_service.play_by_music_url(
                     device_id, url, _type=1, audio_id=audio_id
@@ -904,13 +905,20 @@ class XiaoMusicDevice:
             self.log.exception(f"Execption {e}")
         return ret
 
-    async def _get_audio_id(self, name):
+    async def _get_audio_id(self, name, hide_unmatched=False):
         """获取音频ID"""
         import re
+        import secrets
 
         audio_id = self.config.use_music_audio_id or "1582971365183456177"
-        if not (self.config.use_music_api or self.config.continue_play):
+
+        def unmatched():
+            if hide_unmatched:
+                return str(10**17 + secrets.randbelow(9 * 10**17))
             return str(audio_id)
+
+        if not (self.config.use_music_api or self.config.continue_play):
+            return unmatched()
 
         # 如果 name 为空（如播放 TTS 时），坚决不请求小米接口，会导致小米账号报错。
         name = name.strip() if name else ""
@@ -918,7 +926,7 @@ class XiaoMusicDevice:
             self.log.debug(
                 "歌名为空(可能是TTS播报)，直接使用默认 audio_id，跳过小米接口查询。"
             )
-            return str(audio_id)
+            return unmatched()
         # 修复结束
 
         try:
@@ -939,6 +947,7 @@ class XiaoMusicDevice:
             # 小米搜索把“歌名-歌手”当作整体时可能只返回歌手的其他歌。
             # 先按歌名搜索，再用歌手过滤；未找到时才尝试完整关键词。
             queries = [target_song] if target_song == name else [target_song, name]
+            matched = False
             for query in queries:
                 params = {
                     "query": query,
@@ -959,6 +968,7 @@ class XiaoMusicDevice:
                         continue
                     if target_song.casefold() == s_name.casefold():
                         audio_id = song.get("audioID") or audio_id
+                        matched = bool(song.get("audioID"))
                         break
                     # Some catalogues append an English translation, such as
                     # 六年 (Us). Do not collapse live, remix or other versions.
@@ -977,15 +987,17 @@ class XiaoMusicDevice:
                             alias_match = alias_match or song.get("audioID")
                 else:
                     audio_id = alias_match or audio_id
-                if audio_id != (
-                    self.config.use_music_audio_id or "1582971365183456177"
-                ):
+                    matched = bool(alias_match)
+                if matched:
                     break
 
             self.log.debug(f"_get_audio_id. name: {name} 最终使用的 songId:{audio_id}")
 
+            if not matched:
+                return unmatched()
         except Exception as e:
             self.log.error(f"_get_audio_id 获取失败: {e}")
+            return unmatched()
 
         return str(audio_id)
 

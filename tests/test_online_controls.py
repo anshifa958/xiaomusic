@@ -638,6 +638,14 @@ class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
         for title in ("六年 (Live)", "六年 (Remix)", "六年 (Acoustic Version)"):
             mina.mina_request.return_value = result(title)
             self.assertEqual(await player._get_audio_id("六年-门尼"), "fallback")
+        first = await player._get_audio_id("六年-门尼", hide_unmatched=True)
+        second = await player._get_audio_id("六年-门尼", hide_unmatched=True)
+        self.assertNotEqual(first, "fallback")
+        self.assertNotEqual(first, second)
+        mina.mina_request.return_value = result("六年 (Us)")
+        self.assertEqual(
+            await player._get_audio_id("六年-门尼", hide_unmatched=True), "catalog"
+        )
 
     async def test_music_id_requires_matching_title_and_artist(self):
         player = Speaker()
