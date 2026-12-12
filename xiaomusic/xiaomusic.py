@@ -316,8 +316,8 @@ class XiaoMusic:
                 PLAY_TYPE_ONE: "one",
                 PLAY_TYPE_ALL: "all",
                 PLAY_TYPE_RND: "random",
-                PLAY_TYPE_SIN: "single",
-                PLAY_TYPE_SEQ: "sequence",
+                PLAY_TYPE_SIN: "one",
+                PLAY_TYPE_SEQ: "all",
             }
             await self.platform_control(did, "mode", modes[play_type])
             return
@@ -454,10 +454,10 @@ class XiaoMusic:
             with open(self._platform_mode_path(), encoding="utf-8") as f:
                 mode = json.load(f).get(did)
             if mode in ("sequence", "all", "one", "single", "random"):
-                return mode
+                return "all" if mode in ("sequence", "single") else mode
         except (OSError, ValueError, TypeError, AttributeError):
             pass
-        return "sequence"
+        return "all"
 
     def _platform_remember_mode(self, did, mode):
         try:
@@ -488,16 +488,10 @@ class XiaoMusic:
             if loop_type == 3:
                 return "random"
             if loop_type == 1:
-                # These modes all use the speaker's sequential loop setting;
-                # retain the application's distinction when it is available.
-                return (
-                    fallback
-                    if fallback in ("sequence", "all", "single")
-                    else "sequence"
-                )
+                return "all"
         except Exception as exc:
             self.log.warning("读取音箱播放模式失败：%s", exc)
-        return fallback
+        return "all" if fallback in ("sequence", "single") else fallback
 
     async def platform_play_songs(self, did, provider, songs, name="", start_index=0):
         if provider not in ("qq", "netease") or not songs:
@@ -757,7 +751,7 @@ class XiaoMusic:
             return {
                 "active": False,
                 "playing": False,
-                "mode": "sequence",
+                "mode": "all",
                 "offset": 0,
                 "duration": 0,
                 "title": "",
@@ -771,7 +765,7 @@ class XiaoMusic:
             "playing": queue.get("playing", False),
             "stopped": queue.get("stopped", False),
             "transitioning": queue.get("transitioning", False),
-            "mode": queue.get("mode", "sequence"),
+            "mode": queue.get("mode", "all"),
             "provider": queue["provider"],
             "title": song.get("title", ""),
             "artist": song.get("artist", ""),
@@ -979,6 +973,27 @@ class XiaoMusic:
 
     async def platform_control(self, did, action, mode=None, position=None):
         queue = self._platform_queues.get(did)
+        if not queue and action == "mode":
+            if mode not in ("all", "one", "random"):
+                raise ValueError("不支持的播放模式")
+            device = self.device_manager.devices[did]
+            ids = self.device_manager.get_group_device_id_list(device.group_name)
+            if not ids:
+                raise RuntimeError("没有可控制的音箱")
+            mina = device.auth_manager.mina_service
+            results = await asyncio.gather(
+                *(
+                    mina.player_set_loop(
+                        device_id, type={"all": 1, "one": 0, "random": 3}[mode]
+                    )
+                    for device_id in ids
+                ),
+                return_exceptions=True,
+            )
+            if not all(self._platform_result_ok(result) for result in results):
+                raise RuntimeError("音箱没有确认播放模式")
+            self._platform_remember_mode(did, mode)
+            return {"success": True, **self.platform_playback_status(did), "mode": mode}
         if not queue:
             raise ValueError("请先选择在线歌曲或歌单播放")
         if queue.get("transitioning"):
@@ -992,7 +1007,7 @@ class XiaoMusic:
             finally:
                 queue["transitioning"] = False
         if action == "mode":
-            if mode not in ("sequence", "all", "one", "single", "random"):
+            if mode not in ("all", "one", "random"):
                 raise ValueError("不支持的播放模式")
             queue["mode"] = mode
             self._platform_remember_mode(did, mode)
@@ -1106,7 +1121,7 @@ class XiaoMusic:
                 raise RuntimeError("音箱没有确认播放控制命令")
 
         if action == "mode":
-            if mode not in ("sequence", "all", "one", "single", "random"):
+            if mode not in ("all", "one", "random"):
                 raise ValueError("不支持的播放模式")
             await send(
                 "player_set_loop",

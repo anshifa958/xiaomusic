@@ -175,6 +175,20 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.p.cancel_platform_queue("d")
         self.assertEqual(self.p._platform_saved_mode("d"), "random")
 
+    async def test_reported_speaker_mode_overrides_legacy_saved_mode(self):
+        self.p._platform_remember_mode("d", "single")
+        self.assertEqual(self.p._platform_saved_mode("d"), "all")
+        for loop_type, expected in ((0, "one"), (1, "all"), (3, "random")):
+            self.device.get_player_status.return_value = {"loop_type": loop_type}
+            self.assertEqual(
+                await self.p._platform_detect_mode("d", "single"), expected
+            )
+
+    async def test_mode_can_be_changed_before_a_queue_is_started(self):
+        result = await self.p.platform_control("d", "mode", mode="random")
+        self.mina.player_set_loop.assert_awaited_once_with("speaker", type=3)
+        self.assertEqual(result["mode"], "random")
+
     async def test_voice_search_uses_saved_preference_and_falls_back(self):
         set_voice_provider(self.mode_dir.name, "netease")
         service.search = AsyncMock(
@@ -392,7 +406,7 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["title"], "Second")
         self.assertEqual(status["duration"], 120)
 
-    async def test_native_end_marker_pauses_after_last_song(self):
+    async def test_native_end_marker_continues_in_loop_mode(self):
         del self.p._platform_start_native_queue
         self.p.config = SimpleNamespace(
             hostname="http://speaker-host", public_port=58090
@@ -411,12 +425,11 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             },
         }
         await self.p.sync_platform_position("d")
-        self.assertTrue(queue["stopped"])
-        self.mina.player_pause.assert_awaited_once_with("speaker")
-        await self.p.platform_control("d", "next")
         self.assertFalse(queue["stopped"])
-        self.assertEqual(queue["current_index"], 0)
-        self.assertFalse(self.p._platform_queue_tasks["d"].done())
+        self.assertEqual(
+            self.mina.ubus_request.await_args.args[1], "player_play_operation"
+        )
+        self.assertEqual(self.mina.ubus_request.await_args.args[3]["action"], "next")
 
     async def test_native_seek_uses_confirmed_position(self):
         del self.p._platform_start_native_queue

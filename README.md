@@ -87,7 +87,7 @@ docker compose -f docker-compose.slim.yml ps
 
 迁移前安全备份这些目录与 `.env`，并保留目录权限和原会话密钥。它们可能包含登录信息，不应提交到代码仓库或公开分享。更新时先核对新镜像标签，再拉取并重建容器；旧镜像和 Compose 配置可作为回退依据。
 
-默认平台初始为 QQ 音乐；更改后保存在 `conf/voice-preference.json`，对其他浏览器和语音请求同样生效。各音箱的播放模式保存在 `conf/platform-play-modes.json`；音箱返回的某些顺序类模式无法细分，程序会结合保存的设置处理。
+默认平台初始为 QQ 音乐；更改后保存在 `conf/voice-preference.json`，对其他浏览器和语音请求同样生效。播放模式以音箱返回的顺序循环、单曲循环或随机播放为准，并保存在 `conf/platform-play-modes.json`，读取失败时使用保存的模式。
 
 ## 常用操作
 

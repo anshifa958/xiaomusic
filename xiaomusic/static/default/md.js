@@ -529,8 +529,8 @@ function webPlayNext() {
 
 function togglePlayMode(isSend = true) {
   if (!isSend) return;
-  const modes = ["sequence", "all", "one", "single", "random"];
-  const index = modes.indexOf(window.onlinePlayMode || "sequence");
+  const modes = ["all", "one", "random"];
+  const index = modes.indexOf(window.onlinePlayMode || "all");
   return onlineControl("mode", modes[(index + 1) % modes.length]);
 }
 
@@ -1463,9 +1463,10 @@ function startWebSocket(did, token) {
       isPlaying = data.is_playing;
       let cur_music = data.cur_music || "";
       const online = data.online || {};
-      window.onlinePlayMode = online.mode || "sequence";
-      const icons = {sequence:"playlist_play", all:"repeat", one:"repeat_one", single:"filter_1", random:"shuffle"};
+      window.onlinePlayMode = online.mode || "all";
+      const icons = {all:"repeat", one:"repeat_one", random:"shuffle"};
       $("#modeBtn .material-icons").text(icons[window.onlinePlayMode]);
+      $("#modeBtn").attr("aria-label", ({all:"顺序循环", one:"单曲循环", random:"随机播放"})[window.onlinePlayMode] + "，点击切换播放模式");
       $("#playPauseIcon").text(isPlaying ? "pause_circle_outline" : "play_circle_outline");
 
       $("#playering-music").text(

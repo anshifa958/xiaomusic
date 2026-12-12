@@ -67,11 +67,32 @@ async def ws_playingmusic(websocket: WebSocket):
             return
 
         await websocket.accept()
+        speaker_mode = xiaomusic._platform_saved_mode(did) if did else "all"
+        last_mode_sync = 0.0
 
         # 开始推送状态
         while True:
             await xiaomusic.sync_platform_position(did)
             online = xiaomusic.platform_playback_status(did)
+            if (
+                did
+                and not online.get("transitioning")
+                and time.monotonic() - last_mode_sync >= 5
+            ):
+                queue = xiaomusic._platform_queues.get(did)
+                mode = await xiaomusic._platform_detect_mode(did, speaker_mode)
+                # Ignore observations made while a queue is being replaced.
+                if xiaomusic._platform_queues.get(did) is queue and not (
+                    queue or {}
+                ).get("transitioning"):
+                    speaker_mode = mode
+                    if queue is not None and queue.get("mode") != mode:
+                        queue["mode"] = mode
+                        xiaomusic._platform_remember_mode(did, mode)
+                    online = xiaomusic.platform_playback_status(did)
+                last_mode_sync = time.monotonic()
+            if not online.get("active"):
+                online["mode"] = speaker_mode
             is_playing = xiaomusic.isplaying(did)
             cur_music = xiaomusic.playingmusic(did)
             cur_playlist = xiaomusic.get_cur_play_list(did)
