@@ -167,7 +167,7 @@ async def get_playlist_ids(songs, device):
     return [str(track.get("audioID") or "") or None for track in tracks]
 
 
-async def build_native_queue(songs, device, base_url):
+async def build_native_queue(songs, device, base_url, cross_qq=False):
     """Resolve display identities, while keeping audio URLs fresh until requested."""
     limiter = asyncio.Semaphore(8)
 
@@ -183,7 +183,14 @@ async def build_native_queue(songs, device, base_url):
         artist = str(song.get("artist") or "").strip()
         name = f"{title}-{artist}" if artist else title
         async with limiter:
-            return await device._get_audio_id(name, hide_unmatched=True)
+            return await device._get_audio_id(
+                name,
+                hide_unmatched=True,
+                qq_numeric_id=str(song.get("qq_numeric_id") or ""),
+                song_title=title,
+                song_artist=artist,
+                cross_qq=bool(cross_qq and song.get("_daily_recommendation")),
+            )
 
     ids = [
         str(value)

@@ -562,7 +562,18 @@ class XiaoMusic:
                 platform_music_service.get_play_url(
                     queue["provider"], queue["songs"][start_index]["id"]
                 ),
-                build_native_queue(queue["songs"], device, base),
+                build_native_queue(
+                    queue["songs"],
+                    device,
+                    base,
+                    cross_qq=(
+                        queue["provider"] == "netease"
+                        and get_voice_provider(
+                            getattr(self.config, "conf_path", "conf")
+                        )
+                        == "netease"
+                    ),
+                ),
             )
             token, audio_ids, sentinel_id, music = native_queue
             if self._platform_queues.get(did) is not queue:
@@ -1302,6 +1313,8 @@ class XiaoMusic:
     async def platform_daily_play(self, did="", **kwargs):
         try:
             songs = await platform_music_service.daily_recommendations()
+            for song in songs:
+                song["_daily_recommendation"] = True
             return await self.platform_play_songs(
                 did, "netease", songs, "网易云每日推荐"
             )

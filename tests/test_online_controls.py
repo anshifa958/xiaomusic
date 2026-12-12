@@ -487,6 +487,31 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_daily_queue_uses_single_song_matching_and_preserves_all_items(self):
+        songs = [
+            {
+                "id": "1",
+                "title": "First",
+                "artist": "A-B",
+                "_daily_recommendation": True,
+            },
+            {
+                "id": "2",
+                "title": "Second",
+                "artist": "C",
+                "_daily_recommendation": True,
+            },
+        ]
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        _, ids, _, data = await build_native_queue(
+            songs, self.device, "http://host", cross_qq=True
+        )
+        self.assertEqual(ids, ["101", "102"])
+        self.assertEqual(len(json.loads(data)["payload"]["audio_items"]), 3)
+        first = self.device._get_audio_id.await_args_list[0]
+        self.assertEqual(first.kwargs["song_artist"], "A-B")
+        self.assertTrue(first.kwargs["cross_qq"])
+
     async def test_missing_metadata_is_loaded_for_old_clients(self):
         await self.p.platform_play_songs("d", "netease", [{"id": "1"}])
         status = self.p.platform_playback_status("d")
