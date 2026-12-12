@@ -28,7 +28,7 @@ from xiaomusic.crontab import Crontab
 from xiaomusic.device_manager import DeviceManager
 from xiaomusic.events import CONFIG_CHANGED, DEVICE_CONFIG_CHANGED, EventBus
 from xiaomusic.music_library import MusicLibrary
-from xiaomusic.native_queue import build_native_queue
+from xiaomusic.native_queue import build_native_queue, get_playlist_tracks
 from xiaomusic.online_music import OnlineMusicService
 from xiaomusic.platform_music import platform_music_service
 from xiaomusic.plugin import PluginManager
@@ -435,9 +435,23 @@ class XiaoMusic:
         self, did="", provider="", playlist_id="", playlist_name="", song_id=""
     ):
         """Play an online playlist as a URL-only queue; audio is never stored locally."""
-        result = await platform_music_service.playlist_detail(provider, playlist_id)
+        prefetch = None
+        if provider == "qq" and did in self.device_manager.devices:
+            prefetch = asyncio.create_task(
+                get_playlist_tracks(
+                    provider, str(playlist_id), self.device_manager.devices[did]
+                )
+            )
+        try:
+            result = await platform_music_service.playlist_detail(provider, playlist_id)
+        except BaseException:
+            if prefetch:
+                prefetch.cancel()
+            raise
         songs = result.get("data", [])
         if not songs:
+            if prefetch:
+                prefetch.cancel()
             raise RuntimeError("歌单没有可播放歌曲")
         for song in songs:
             song["source_playlist_id"] = str(playlist_id)
@@ -448,7 +462,13 @@ class XiaoMusic:
                 -1,
             )
             if start_index < 0:
+                if prefetch:
+                    prefetch.cancel()
                 raise ValueError("歌曲已不在歌单中，请刷新歌单")
+        if prefetch and len(songs) > 1:
+            songs[0]["_playlist_tracks_task"] = prefetch
+        elif prefetch:
+            prefetch.cancel()
         return await self.platform_play_songs(
             did, provider, songs, playlist_name, start_index
         )

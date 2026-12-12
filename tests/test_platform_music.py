@@ -193,6 +193,22 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([song["id"] for song in result["data"]], ["a", "b"])
         self.assertEqual(service._request.await_args.args[2]["offset"], 1)
 
+    async def test_qq_parallel_pages_keep_original_order(self):
+        service = PlatformMusicService()
+
+        async def request(provider, path, params):
+            offset = params["offset"]
+            values = ["a", "b", "c", "d", "e"][offset : offset + 2]
+            return {
+                "songs": [{"mid": value, "name": value} for value in values],
+                "total": 5,
+                "more": offset + len(values) < 5,
+            }
+
+        service._request = AsyncMock(side_effect=request)
+        result = await service.playlist_detail("qq", "123")
+        self.assertEqual([song["id"] for song in result["data"]], list("abcde"))
+
     async def test_netease_playlist_refresh_uses_fresh_request(self):
         service = PlatformMusicService()
         service._request = AsyncMock(

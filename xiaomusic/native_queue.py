@@ -38,13 +38,9 @@ def match_qq_playlist(songs, tracks):
     return result
 
 
-async def get_playlist_ids(songs, device):
-    playlist_id = songs[0].get("source_playlist_id") if songs else None
-    if not playlist_id:
-        return [None] * len(songs)
-    provider = songs[0].get("provider")
+async def get_playlist_tracks(provider, playlist_id, device, expected_count=0):
     if provider not in ("qq", "netease"):
-        return [None] * len(songs)
+        return None
     playlist_name = None
     if provider == "netease":
         from xiaomusic.platform_music import platform_music_service
@@ -56,7 +52,7 @@ async def get_playlist_ids(songs, device):
             if str(item.get("id")) == playlist_id
         ]
         if len(matching) != 1:
-            return [None] * len(songs)
+            return None
         playlist_name = matching[0].get("name")
     account = device.auth_manager.mina_service.account
     token = account.token
@@ -75,8 +71,8 @@ async def get_playlist_ids(songs, device):
                 raise ValueError("小爱歌单接口返回异常")
             return data["data"]
 
-    list_ids = set()
-    for kind in ("0", "1"):
+    async def find_lists(kind):
+        list_ids = set()
         page = 1
         while page <= 100:
             data = await get(
@@ -96,33 +92,74 @@ async def get_playlist_ids(songs, device):
                     str(item.get("cpSonglistId")) == playlist_id
                     if provider == "qq"
                     else item.get("name") == playlist_name
-                    and int(item.get("songCount") or 0) == len(songs)
+                    and int(item.get("songCount") or 0) == expected_count
                 )
             ]
             list_ids.update(str(item["id"]) for item in matches)
             if not items or page * 20 >= int(data.get("total") or 0):
                 break
             page += 1
+        return list_ids
+
+    collections = await asyncio.gather(find_lists("0"), find_lists("1"))
+    list_ids = set().union(*collections)
     if len(list_ids) != 1:
-        return [None] * len(songs)
+        return None
     list_id = next(iter(list_ids))
-    tracks = []
-    offset = 0
-    for _ in range(1000):
-        data = await get(
+
+    async def fetch_page(offset):
+        return await get(
             "https://content-aibox.v.mitvos.com/songList/getSongs",
             {"listId": list_id, "offset": offset, "count": 100},
         )
-        batch = data.get("songList") or []
-        tracks.extend(batch)
-        if len(tracks) >= int(data.get("songCount") or 0):
-            break
-        next_offset = data.get("nextStartOffset")
-        if not batch or next_offset is None or int(next_offset) <= offset:
-            raise ValueError("小爱歌单未能完整读取")
-        offset = int(next_offset)
-    else:
+
+    first = await fetch_page(0)
+    tracks = first.get("songList") or []
+    total = int(first.get("songCount") or 0)
+    step = len(tracks)
+    if not step and total:
+        raise ValueError("小爱歌单未能完整读取")
+    if total > 50000:
         raise ValueError("小爱歌单页数超限")
+    if total > step:
+        if int(first.get("nextStartOffset") or 0) != step:
+            raise ValueError("小爱歌单分页不连续")
+        limit = asyncio.Semaphore(16)
+
+        async def bounded_page(offset):
+            async with limit:
+                return offset, await fetch_page(offset)
+
+        pages = await asyncio.gather(
+            *(bounded_page(offset) for offset in range(step, total, step))
+        )
+        for offset, page in pages:
+            batch = page.get("songList") or []
+            if int(page.get("songCount") or 0) != total or len(batch) != min(
+                step, total - offset
+            ):
+                raise ValueError("小爱歌单分页结果不完整")
+            if offset + len(batch) < total and int(
+                page.get("nextStartOffset") or 0
+            ) != offset + len(batch):
+                raise ValueError("小爱歌单分页不连续")
+            tracks.extend(batch)
+    return tracks
+
+
+async def get_playlist_ids(songs, device):
+    playlist_id = songs[0].get("source_playlist_id") if songs else None
+    if not playlist_id:
+        return [None] * len(songs)
+    provider = songs[0].get("provider")
+    pending = songs[0].pop("_playlist_tracks_task", None)
+    tracks = (
+        await pending
+        if pending
+        else await get_playlist_tracks(provider, playlist_id, device, len(songs))
+    )
+    if tracks is None:
+        return [None] * len(songs)
     if provider == "qq":
         return match_qq_playlist(songs, tracks)
     if len(songs) != len(tracks):

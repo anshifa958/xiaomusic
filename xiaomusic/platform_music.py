@@ -607,31 +607,67 @@ class PlatformMusicService:
         if not playlist_id:
             raise ValueError("缺少歌单 ID")
         if provider == "qq":
-            raw = []
-            for _page in range(100):
-                payload = await self._request(
+
+            async def fetch_page(offset):
+                return await self._request(
                     provider,
                     "/user/playlist-detail",
-                    {"tid": playlist_id, "offset": len(raw), "limit": 100},
+                    {"tid": playlist_id, "offset": offset, "limit": 100},
                 )
+
+            def page_songs(payload):
                 data = self._data(payload)
                 if isinstance(data, dict):
-                    batch = (
+                    return (
                         data.get("songlist")
                         or data.get("songList")
                         or data.get("list")
                         or data.get("songs")
                         or []
                     )
-                else:
-                    batch = data if isinstance(data, list) else []
-                raw.extend(batch)
-                if not isinstance(payload, dict) or not payload.get("more"):
-                    break
-                if not batch:
-                    raise RuntimeError("QQ 音乐歌单歌曲未能完整读取，请稍后重试")
-            else:
+                return data if isinstance(data, list) else []
+
+            payload = await fetch_page(0)
+            raw = list(page_songs(payload))
+            total = int(payload.get("total") or 0) if isinstance(payload, dict) else 0
+            if total > 10000:
                 raise RuntimeError("QQ 音乐歌单歌曲过多，未能完整读取")
+            if isinstance(payload, dict) and payload.get("more"):
+                if not raw:
+                    raise RuntimeError("QQ 音乐歌单分页信息不完整")
+                if total:
+                    step = len(raw)
+                    limit = asyncio.Semaphore(16)
+
+                    async def bounded_page(offset):
+                        async with limit:
+                            return offset, await fetch_page(offset)
+
+                    pages = await asyncio.gather(
+                        *(bounded_page(offset) for offset in range(step, total, step))
+                    )
+                    for offset, page in pages:
+                        batch = page_songs(page)
+                        if len(batch) != min(step, total - offset):
+                            raise RuntimeError(
+                                "QQ 音乐歌单歌曲未能完整读取，请稍后重试"
+                            )
+                        raw.extend(batch)
+                else:
+                    for _ in range(100):
+                        payload = await fetch_page(len(raw))
+                        batch = page_songs(payload)
+                        if not batch:
+                            raise RuntimeError(
+                                "QQ 音乐歌单歌曲未能完整读取，请稍后重试"
+                            )
+                        raw.extend(batch)
+                        if not payload.get("more"):
+                            break
+                    else:
+                        raise RuntimeError("QQ 音乐歌单歌曲过多，未能完整读取")
+            if total and len(raw) != total:
+                raise RuntimeError("QQ 音乐歌单歌曲未能完整读取，请稍后重试")
             songs = []
             for item in raw:
                 if not isinstance(item, dict):
