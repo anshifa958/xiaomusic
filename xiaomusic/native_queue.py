@@ -16,7 +16,21 @@ async def build_native_queue(songs, device, base_url):
         async with limiter:
             return await device._get_audio_id(name)
 
-    ids = await asyncio.gather(*(lookup(song) for song in songs))
+    ids = [
+        str(value) for value in await asyncio.gather(*(lookup(song) for song in songs))
+    ]
+    reserved = set(ids)
+    seen = set()
+    for index, audio_id in enumerate(ids):
+        if audio_id in seen:
+            # startaudioid identifies an item by audio_id, so duplicate lookup
+            # fallbacks otherwise start the first matching song in the queue.
+            replacement = str(10**17 + secrets.randbelow(9 * 10**17))
+            while replacement in reserved:
+                replacement = str(10**17 + secrets.randbelow(9 * 10**17))
+            ids[index] = replacement
+            reserved.add(replacement)
+        seen.add(ids[index])
     token = secrets.token_urlsafe(18)
     items = []
     for index, audio_id in enumerate(ids):
@@ -37,7 +51,7 @@ async def build_native_queue(songs, device, base_url):
     # A silent final item prevents the speaker looping the first track before
     # the server learns that a sequence has ended.
     sentinel_id = str(10**17 + secrets.randbelow(9 * 10**17))
-    while sentinel_id in ids:
+    while sentinel_id in reserved:
         sentinel_id = str(10**17 + secrets.randbelow(9 * 10**17))
     items.append(
         {

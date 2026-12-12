@@ -230,6 +230,32 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             [1, 3],
         )
 
+    async def test_selected_song_with_duplicate_speaker_id_is_distinct(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host",
+            public_port=58090,
+            conf_path=self.mode_dir.name,
+        )
+        self.device._get_audio_id = AsyncMock(return_value="101")
+
+        async def receive_queue(device_id, method, service_name, payload):
+            self.device.get_player_status.return_value = {
+                "status": 1,
+                "loop_type": 1,
+                "play_song_detail": {"audio_id": payload["startaudioid"]},
+            }
+            return {"code": 0}
+
+        self.mina.ubus_request.side_effect = receive_queue
+        await self.p.platform_play_songs("d", "qq", self.songs, start_index=1)
+        queue = self.p._platform_queues["d"]
+        self.assertEqual(len(set(queue["audio_ids"])), 2)
+        self.assertEqual(
+            self.mina.ubus_request.await_args.args[3]["startaudioid"],
+            queue["audio_ids"][1],
+        )
+
     async def test_queue_pause_resume_and_seek(self):
         await self.p.platform_play_songs("d", "netease", self.songs, "daily")
         self.assertEqual(self.p.platform_playback_status("d")["duration"], 100)
