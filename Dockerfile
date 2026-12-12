@@ -56,6 +56,7 @@ ENV PDM_CHECK_UPDATE=false
 
 WORKDIR /app
 COPY pyproject.toml README.md package.json ./
+COPY LICENSE THIRD_PARTY_NOTICES.md /licenses/xiaomusic/
 
 # 安装Python和Node.js依赖
 RUN pdm install --prod --no-editable -v
@@ -77,6 +78,7 @@ COPY xiaomusic.py .
 # 根据TARGETPLATFORM自动选择对应的runner阶段
 ARG TARGETPLATFORM
 FROM run-${TARGETPLATFORM//\//-} AS runner
+COPY --from=builder /licenses/xiaomusic /licenses/xiaomusic
 
 # 安装运行时依赖（区分Alpine和Debian）
 RUN if [ -f /etc/alpine-release ]; then \

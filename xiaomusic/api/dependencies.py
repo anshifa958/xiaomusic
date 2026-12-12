@@ -214,6 +214,12 @@ class AuthStaticFiles(StaticFiles):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.endswith(".html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     async def __call__(self, scope, receive, send) -> None:
         request = Request(scope, receive)
         # 系统提示音，不走任何校验，直接允许访问(修复启用安全验证后，无法播放系统提示音的问题)
