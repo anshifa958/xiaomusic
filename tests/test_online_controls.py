@@ -135,7 +135,10 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             group_name="room",
             auth_manager=SimpleNamespace(mina_service=self.mina),
             get_player_status=AsyncMock(
-                return_value={"play_song_detail": {"position": 25000}}
+                return_value={
+                    "status": 1,
+                    "play_song_detail": {"audio_id": "101", "position": 25000},
+                }
             ),
         )
         self.p.device_manager = SimpleNamespace(
@@ -159,7 +162,11 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.mode_dir.cleanup()
 
     async def test_speaker_mode_preserved_when_queue_is_replaced(self):
-        self.device.get_player_status.return_value = {"loop_type": 3}
+        self.device.get_player_status.return_value = {
+            "loop_type": 3,
+            "status": 1,
+            "play_song_detail": {"audio_id": "102"},
+        }
         await self.p.platform_play_songs("d", "netease", self.songs)
         self.assertEqual(self.p._platform_queues["d"]["mode"], "random")
         self.device.get_player_status.side_effect = RuntimeError("offline")
@@ -188,7 +195,11 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             conf_path=self.mode_dir.name,
         )
         self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
-        self.device.get_player_status.return_value = {"loop_type": 3}
+        self.device.get_player_status.return_value = {
+            "loop_type": 3,
+            "status": 1,
+            "play_song_detail": {"audio_id": "102"},
+        }
         service.playlist_detail = AsyncMock(return_value={"data": self.songs})
         await self.p.platform_playlist_play("d", "netease", "list", "My list", "2")
         queue = self.p._platform_queues["d"]
@@ -197,7 +208,27 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.mina.ubus_request.await_args.args[3]["startaudioid"], "102"
         )
-        self.mina.player_set_loop.assert_awaited_once_with("speaker", type=3)
+        self.assertEqual(
+            [c.kwargs["type"] for c in self.mina.player_set_loop.await_args_list],
+            [1, 3],
+        )
+
+    async def test_failed_native_queue_restores_speaker_mode(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host",
+            public_port=58090,
+            conf_path=self.mode_dir.name,
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        self.device.get_player_status.return_value = {"loop_type": 3}
+        self.mina.ubus_request.return_value = {"code": 1}
+        with self.assertRaisesRegex(RuntimeError, "歌单播放请求"):
+            await self.p.platform_play_songs("d", "qq", self.songs, start_index=1)
+        self.assertEqual(
+            [c.kwargs["type"] for c in self.mina.player_set_loop.await_args_list],
+            [1, 3],
+        )
 
     async def test_queue_pause_resume_and_seek(self):
         await self.p.platform_play_songs("d", "netease", self.songs, "daily")

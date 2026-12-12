@@ -551,36 +551,58 @@ class XiaoMusic:
                 sentinel_id=sentinel_id,
             )
             mina = device.auth_manager.mina_service
-            results = await asyncio.gather(
-                *(
-                    mina.ubus_request(
-                        device_id,
-                        "player_play_music",
-                        "mediaplayer",
-                        {"startaudioid": audio_ids[start_index], "music": music},
-                    )
-                    for device_id in ids
-                ),
-                return_exceptions=True,
-            )
-            if not all(self._platform_result_ok(result) for result in results):
-                raise RuntimeError("音箱没有确认歌单播放请求")
-            loop_results = await asyncio.gather(
-                *(
-                    mina.player_set_loop(
-                        device_id,
-                        type=0
-                        if queue["mode"] == "one"
-                        else 3
-                        if queue["mode"] == "random"
-                        else 1,
-                    )
-                    for device_id in ids
-                ),
-                return_exceptions=True,
-            )
-            if not all(self._platform_result_ok(result) for result in loop_results):
-                raise RuntimeError("音箱没有确认顺序播放模式")
+            try:
+                # In shuffle mode the speaker may ignore startaudioid when a
+                # replacement queue arrives. Select it in sequential mode first.
+                sequential = await asyncio.gather(
+                    *(mina.player_set_loop(device_id, type=1) for device_id in ids),
+                    return_exceptions=True,
+                )
+                if not all(self._platform_result_ok(result) for result in sequential):
+                    raise RuntimeError("音箱没有确认临时顺序播放模式")
+                results = await asyncio.gather(
+                    *(
+                        mina.ubus_request(
+                            device_id,
+                            "player_play_music",
+                            "mediaplayer",
+                            {"startaudioid": audio_ids[start_index], "music": music},
+                        )
+                        for device_id in ids
+                    ),
+                    return_exceptions=True,
+                )
+                if not all(self._platform_result_ok(result) for result in results):
+                    raise RuntimeError("音箱没有确认歌单播放请求")
+                for attempt in range(12):
+                    status = await device.get_player_status()
+                    detail = status.get("play_song_detail") or {}
+                    if (
+                        status.get("status") == 1
+                        and str(detail.get("audio_id") or "") == audio_ids[start_index]
+                    ):
+                        break
+                    if attempt < 11:
+                        await asyncio.sleep(1)
+                else:
+                    raise RuntimeError("音箱未确认播放所选歌曲")
+            finally:
+                loop_results = await asyncio.gather(
+                    *(
+                        mina.player_set_loop(
+                            device_id,
+                            type=0
+                            if queue["mode"] == "one"
+                            else 3
+                            if queue["mode"] == "random"
+                            else 1,
+                        )
+                        for device_id in ids
+                    ),
+                    return_exceptions=True,
+                )
+                if not all(self._platform_result_ok(result) for result in loop_results):
+                    raise RuntimeError("音箱没有确认恢复播放模式")
             self._platform_native_select(queue, start_index, 0)
             queue["last_sync"] = time.monotonic()
             self._platform_queue_tasks[did] = asyncio.create_task(

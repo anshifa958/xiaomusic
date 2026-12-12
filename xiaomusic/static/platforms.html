@@ -28,6 +28,9 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 .song img { width:54px; height:54px; object-fit:cover; border-radius:10px; background:#f0f2f4; } .song div { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; } .song strong { font-size:14px; } .song small { display:inline-block; margin-top:5px; font-size:12px; }
 .preference { display:block; margin:12px 0 -15px; color:#78808d; font-size:12px; font-weight:600; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden], .playlist-list-view[hidden] { display:none; } .playlist-heading { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #edf0f2; margin-top:20px; padding-top:16px; } .playlist-heading h3 { margin:0; } .playlist-heading button, .detail-header button { font-size:12px; padding:7px 10px; } .playlist-list { margin-top:8px; } .playlist-list .song { gap:8px; } .playlist-list .song img { width:42px; height:42px; } .playlist-list .song button { padding:8px; } .detail-header { display:flex; justify-content:space-between; align-items:flex-start; } .detail-header p { margin:0 0 14px; font-size:12px; }
 .song button { white-space:nowrap; font-size:12px; color:#15965a; background:#edf9f2; border:0; }
+.playlist-list, .playlist-songs { max-height:430px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#c5d0ca transparent; }
+.playlist-list::-webkit-scrollbar, .playlist-songs::-webkit-scrollbar { width:6px; }
+.playlist-list::-webkit-scrollbar-thumb, .playlist-songs::-webkit-scrollbar-thumb { background:#c5d0ca; border-radius:6px; }
 @media(max-width:560px) { .grid { grid-template-columns:1fr; } .card { padding:17px; } h1 { font-size:22px; } .search { gap:2px; } .search select { max-width:110px; padding:8px 4px; } .search button { padding:9px 15px; } }
 </style>
 </head>
@@ -50,11 +53,11 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
     <p class="status" id="qq-qr-status"></p>
     <div id="qq-list-view" class="playlist-list-view">
       <div class="playlist-heading"><h3>我的歌单</h3><button type="button" onclick="refreshPlaylists()">刷新</button></div>
-      <div id="qq-playlists" class="playlist-list" aria-live="polite"></div>
+      <div id="qq-playlists" class="playlist-list" aria-live="polite" tabindex="0" aria-label="QQ 音乐歌单列表"></div>
     </div>
     <section id="qq-detail" class="playlist-detail" hidden>
       <div class="detail-header"><div><h3 id="qq-playlist-title"></h3><p class="muted" id="qq-playlist-count"></p></div><button type="button" onclick="closePlaylist('qq')">返回歌单</button></div>
-      <div id="qq-playlist-songs"></div>
+      <div id="qq-playlist-songs" class="playlist-songs" tabindex="0" aria-label="QQ 音乐歌单歌曲"></div>
     </section>
   </section>
   <section class="card" data-provider="netease">
@@ -65,11 +68,11 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
     <p class="status" id="netease-qr-status"></p>
     <div id="netease-list-view" class="playlist-list-view">
       <div class="playlist-heading"><h3>我的歌单</h3><button type="button" onclick="refreshPlaylists()">刷新</button></div>
-      <div id="netease-playlists" class="playlist-list" aria-live="polite"></div>
+      <div id="netease-playlists" class="playlist-list" aria-live="polite" tabindex="0" aria-label="网易云音乐歌单列表"></div>
     </div>
     <section id="netease-detail" class="playlist-detail" hidden>
       <div class="detail-header"><div><h3 id="netease-playlist-title"></h3><p class="muted" id="netease-playlist-count"></p></div><button type="button" onclick="closePlaylist('netease')">返回歌单</button></div>
-      <div id="netease-playlist-songs"></div>
+      <div id="netease-playlist-songs" class="playlist-songs" tabindex="0" aria-label="网易云音乐歌单歌曲"></div>
     </section>
   </section>
 </div>
@@ -212,7 +215,7 @@ async function openPlaylist(provider,playlist){
   const panel=document.getElementById(provider+'-detail'),root=document.getElementById(provider+'-playlist-songs');
   document.getElementById(provider+'-list-view').hidden=true;panel.hidden=false;
   document.getElementById(provider+'-playlist-title').textContent=playlist.name;
-  document.getElementById(provider+'-playlist-count').textContent='正在加载歌曲…';root.textContent='';
+  document.getElementById(provider+'-playlist-count').textContent='正在加载歌曲…';root.textContent='';root.scrollTop=0;
   try {
     const result=await api('/api/platform/'+provider+'/playlist/'+encodeURIComponent(playlist.id));
     if(generation!==playlistDetailGeneration[provider])return;
