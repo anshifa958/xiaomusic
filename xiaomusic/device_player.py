@@ -862,24 +862,30 @@ class XiaoMusicDevice:
         except Exception as e:
             self.log.exception(f"edge-tts 播放失败: {e}")
 
-    async def group_player_play(self, url, name="", hide_unmatched=False):
+    async def group_player_play(
+        self, url, name="", hide_unmatched=False, qq_numeric_id=""
+    ):
         """同一组设备播放"""
         device_id_list = self.xiaomusic.device_manager.get_group_device_id_list(
             self.group_name
         )
         tasks = [
-            self.play_one_url(device_id, url, name, hide_unmatched)
+            self.play_one_url(device_id, url, name, hide_unmatched, qq_numeric_id)
             for device_id in device_id_list
         ]
         results = await asyncio.gather(*tasks)
         self.log.info(f"group_player_play {url} {device_id_list} {results}")
         return results
 
-    async def play_one_url(self, device_id, url, name, hide_unmatched=False):
+    async def play_one_url(
+        self, device_id, url, name, hide_unmatched=False, qq_numeric_id=""
+    ):
         """在单个设备上播放URL"""
         ret = None
         try:
-            audio_id = await self._get_audio_id(name, hide_unmatched=hide_unmatched)
+            audio_id = await self._get_audio_id(
+                name, hide_unmatched=hide_unmatched, qq_numeric_id=qq_numeric_id
+            )
             if self.config.continue_play:
                 ret = await self.auth_manager.mina_service.play_by_music_url(
                     device_id, url, _type=1, audio_id=audio_id
@@ -905,10 +911,11 @@ class XiaoMusicDevice:
             self.log.exception(f"Execption {e}")
         return ret
 
-    async def _get_audio_id(self, name, hide_unmatched=False):
+    async def _get_audio_id(self, name, hide_unmatched=False, qq_numeric_id=""):
         """获取音频ID"""
         import re
         import secrets
+        import unicodedata
 
         audio_id = self.config.use_music_audio_id or "1582971365183456177"
 
@@ -932,7 +939,11 @@ class XiaoMusicDevice:
         cache = getattr(self, "_online_audio_id_cache", None)
         if cache is None:
             cache = self._online_audio_id_cache = {}
-        cache_key = name.casefold()
+        cache_key = (
+            f"{name.casefold()}|qq:{qq_numeric_id}"
+            if qq_numeric_id
+            else name.casefold()
+        )
         entry = cache.get(cache_key)
         if entry and entry[0] > time.monotonic():
             return entry[1] if entry[1] is not None else unmatched()
@@ -945,8 +956,8 @@ class XiaoMusicDevice:
 
             def artist_names(value):
                 return {
-                    part.strip().casefold()
-                    for part in re.split(r"[;；,，&、/]", value)
+                    unicodedata.normalize("NFKC", part).strip().casefold()
+                    for part in re.split(r"[;；,，&＆、/／]", value)
                     if part.strip()
                 }
 
@@ -955,6 +966,28 @@ class XiaoMusicDevice:
             # 小米搜索把“歌名-歌手”当作整体时可能只返回歌手的其他歌。
             # 先按歌名搜索，再用歌手过滤；未找到时才尝试完整关键词。
             queries = [target_song] if target_song == name else [target_song, name]
+            if qq_numeric_id:
+                for query in queries:
+                    response = await self.auth_manager.mina_service.mina_request(
+                        "/music/search",
+                        {
+                            "query": query,
+                            "queryType": 1,
+                            "offset": 0,
+                            "count": 12,
+                            "timestamp": time.time_ns() // 1000,
+                        },
+                    )
+                    for song in response.get("data", {}).get("songList", []):
+                        if (
+                            song.get("origin") == "xiaowei"
+                            and str(song.get("originSongID") or "")
+                            == str(qq_numeric_id)
+                            and song.get("audioID")
+                        ):
+                            resolved = str(song["audioID"])
+                            cache[cache_key] = (time.monotonic() + 21600, resolved)
+                            return resolved
             matched = False
             for query in queries:
                 params = {
@@ -972,12 +1005,34 @@ class XiaoMusicDevice:
                 for song in song_list:
                     s_name = str(song.get("name") or "").strip()
                     s_artist = str((song.get("artist") or {}).get("name") or "")
-                    if expected_artists and expected_artists != artist_names(s_artist):
-                        continue
+                    actual_artists = artist_names(s_artist)
+                    if expected_artists:
+                        if qq_numeric_id:
+                            if len(expected_artists & actual_artists) * 2 < len(
+                                expected_artists
+                            ):
+                                continue
+                        elif expected_artists != actual_artists:
+                            continue
                     if target_song.casefold() == s_name.casefold():
                         audio_id = song.get("audioID") or audio_id
                         matched = bool(song.get("audioID"))
                         break
+                    if (
+                        qq_numeric_id
+                        and re.sub(
+                            r"\s*[（(]\s*live\s*[）)]\s*$", "", s_name, flags=re.I
+                        )
+                        .strip()
+                        .casefold()
+                        == re.sub(
+                            r"\s*[（(]\s*live\s*[）)]\s*$", "", target_song, flags=re.I
+                        )
+                        .strip()
+                        .casefold()
+                    ):
+                        alias_match = alias_match or song.get("audioID")
+                        continue
                     # Some catalogues append an English translation, such as
                     # 六年 (Us). Do not collapse live, remix or other versions.
                     suffix = re.fullmatch(
@@ -989,7 +1044,7 @@ class XiaoMusicDevice:
                     ):
                         alias = suffix.group(2).casefold()
                         if not re.search(
-                            r"\b(live|remix|mix|version|ver|remaster|acoustic|edit|demo|instrumental|karaoke|cover|radio|feat|ft)\b",
+                            r"\b(live|remix|mix|version|ver|remaster|acoustic|edit|demo|instrumental|karaoke|cover|radio|feat|ft|music\s*box|orgel)\b",
                             alias,
                         ):
                             alias_match = alias_match or song.get("audioID")

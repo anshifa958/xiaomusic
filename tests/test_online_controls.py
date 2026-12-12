@@ -600,6 +600,65 @@ class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakerMetadataTests(unittest.IsolatedAsyncioTestCase):
+    async def test_qq_numeric_id_takes_priority_and_falls_back_to_metadata(self):
+        player = Speaker()
+        player.config = SimpleNamespace(
+            use_music_audio_id="fallback", use_music_api=True, continue_play=False
+        )
+        player.log = logging.getLogger("test")
+        mina = SimpleNamespace(
+            mina_request=AsyncMock(
+                return_value={
+                    "data": {
+                        "songList": [
+                            {
+                                "name": "Song",
+                                "artist": {"name": "Artist"},
+                                "audioID": "name",
+                            },
+                            {
+                                "name": "Song (different title)",
+                                "origin": "xiaowei",
+                                "originSongID": "42",
+                                "audioID": "id",
+                            },
+                        ]
+                    }
+                }
+            )
+        )
+        player.auth_manager = SimpleNamespace(mina_service=mina)
+        self.assertEqual(
+            await player._get_audio_id("Song-Artist", qq_numeric_id="42"), "id"
+        )
+        self.assertEqual(
+            await player._get_audio_id("Song-Artist", qq_numeric_id="99"), "name"
+        )
+        mina.mina_request.return_value = {
+            "data": {
+                "songList": [
+                    {"name": "Duet (Live)", "artist": {"name": "A"}, "audioID": "live"}
+                ]
+            }
+        }
+        self.assertEqual(
+            await player._get_audio_id("Duet-A / B", qq_numeric_id="100"), "live"
+        )
+        mina.mina_request.return_value = {
+            "data": {
+                "songList": [
+                    {
+                        "name": "Duet (Music Box)",
+                        "artist": {"name": "A"},
+                        "audioID": "wrong",
+                    }
+                ]
+            }
+        }
+        self.assertEqual(
+            await player._get_audio_id("Duet-A / B", qq_numeric_id="101"), "fallback"
+        )
+
     async def test_translated_title_uses_catalog_id_but_not_other_versions(self):
         player = Speaker()
         player.config = SimpleNamespace(

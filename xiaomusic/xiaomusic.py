@@ -290,6 +290,7 @@ class XiaoMusic:
             url,
             kwargs.get("name", ""),
             hide_unmatched=bool(kwargs.get("_keep_platform_queue")),
+            qq_numeric_id=kwargs.get("qq_numeric_id", ""),
         )
 
     # 口令:单曲循环
@@ -436,6 +437,8 @@ class XiaoMusic:
         songs = result.get("data", [])
         if not songs:
             raise RuntimeError("歌单没有可播放歌曲")
+        for song in songs:
+            song["source_playlist_id"] = str(playlist_id)
         start_index = 0
         if song_id:
             start_index = next(
@@ -654,7 +657,11 @@ class XiaoMusic:
             song = songs[queue["index"]]
             queue["index"] += 1
             try:
-                if not song.get("title") or not song.get("duration"):
+                if (
+                    not song.get("title")
+                    or not song.get("duration")
+                    or (queue["provider"] == "qq" and not song.get("qq_numeric_id"))
+                ):
                     try:
                         detail = await platform_music_service.song_detail(
                             queue["provider"], song["id"]
@@ -673,7 +680,11 @@ class XiaoMusic:
                 artist = str(song.get("artist") or "").strip()
                 name = f"{title}-{artist}" if artist else title
                 results = await self.play_url(
-                    did=did, arg1=url, name=name, _keep_platform_queue=True
+                    did=did,
+                    arg1=url,
+                    name=name,
+                    _keep_platform_queue=True,
+                    qq_numeric_id=song.get("qq_numeric_id", ""),
                 )
                 if not results or not any(self._platform_result_ok(r) for r in results):
                     raise RuntimeError("音箱没有确认播放请求")

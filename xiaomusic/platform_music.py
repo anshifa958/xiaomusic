@@ -416,6 +416,7 @@ class PlatformMusicService:
             raise ValueError("不支持的音乐平台")
         return {
             "id": str(song_id),
+            "qq_numeric_id": str(item.get("id") or "") if provider == "qq" else "",
             "title": item.get("name") or item.get("title") or "",
             "artist": self._format_artists(artists),
             "duration": duration,
@@ -640,6 +641,7 @@ class PlatformMusicService:
                     songs.append(
                         {
                             "id": str(song_id),
+                            "qq_numeric_id": str(item.get("id") or ""),
                             "title": item.get("name") or item.get("title") or "",
                             "artist": self._format_artists(
                                 item.get("singer")

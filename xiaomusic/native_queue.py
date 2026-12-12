@@ -3,13 +3,145 @@
 import asyncio
 import json
 import secrets
+import string
+
+import aiohttp
+
+
+def match_qq_playlist(songs, tracks):
+    """Use source IDs first; only use position after the ordering is verified."""
+    by_origin = {}
+    for track in tracks:
+        if track.get("origin") == "xiaowei" and track.get("originSongID"):
+            by_origin.setdefault(str(track["originSongID"]), set()).add(
+                str(track.get("audioID") or "")
+            )
+    anchors = 0
+    ordered = len(songs) == len(tracks)
+    if ordered:
+        for song, track in zip(songs, tracks, strict=True):
+            origin = str(track.get("originSongID") or "")
+            if track.get("origin") == "xiaowei" and origin:
+                if not song.get("qq_numeric_id") or origin != song["qq_numeric_id"]:
+                    ordered = False
+                    break
+                anchors += 1
+    result = []
+    for index, song in enumerate(songs):
+        candidates = by_origin.get(str(song.get("qq_numeric_id") or ""), set()) - {""}
+        if len(candidates) == 1:
+            result.append(next(iter(candidates)))
+        elif not candidates and ordered and anchors:
+            result.append(str(tracks[index].get("audioID") or "") or None)
+        else:
+            result.append(None)
+    return result
+
+
+async def get_playlist_ids(songs, device):
+    playlist_id = songs[0].get("source_playlist_id") if songs else None
+    if not playlist_id:
+        return [None] * len(songs)
+    provider = songs[0].get("provider")
+    if provider not in ("qq", "netease"):
+        return [None] * len(songs)
+    playlist_name = None
+    if provider == "netease":
+        from xiaomusic.platform_music import platform_music_service
+
+        source = await platform_music_service.list_playlists("netease")
+        matching = [
+            item
+            for item in source.get("data", [])
+            if str(item.get("id")) == playlist_id
+        ]
+        if len(matching) != 1:
+            return [None] * len(songs)
+        playlist_name = matching[0].get("name")
+    account = device.auth_manager.mina_service.account
+    token = account.token
+    cookies = {"userId": str(token["userId"]), "serviceToken": token["micoapi"][1]}
+
+    async def get(url, params):
+        params["requestId"] = "".join(
+            secrets.choice(string.ascii_letters + string.digits) for _ in range(20)
+        )
+        async with account.session.get(
+            url, params=params, cookies=cookies, timeout=aiohttp.ClientTimeout(total=15)
+        ) as response:
+            response.raise_for_status()
+            data = await response.json(content_type=None)
+            if data.get("code") != 0 or not isinstance(data.get("data"), dict):
+                raise ValueError("小爱歌单接口返回异常")
+            return data["data"]
+
+    list_ids = set()
+    for kind in ("0", "1"):
+        page = 1
+        while page <= 100:
+            data = await get(
+                "https://user-aibox.v.mitvos.com/musicCollect/getCollectedSonglists",
+                {
+                    "cp": "xiaowei" if provider == "qq" else "wangyiyun",
+                    "type": kind,
+                    "page": page,
+                    "pageSize": 20,
+                },
+            )
+            items = data.get("list") or []
+            matches = [
+                item
+                for item in items
+                if (
+                    str(item.get("cpSonglistId")) == playlist_id
+                    if provider == "qq"
+                    else item.get("name") == playlist_name
+                    and int(item.get("songCount") or 0) == len(songs)
+                )
+            ]
+            list_ids.update(str(item["id"]) for item in matches)
+            if not items or page * 20 >= int(data.get("total") or 0):
+                break
+            page += 1
+    if len(list_ids) != 1:
+        return [None] * len(songs)
+    list_id = next(iter(list_ids))
+    tracks = []
+    offset = 0
+    for _ in range(1000):
+        data = await get(
+            "https://content-aibox.v.mitvos.com/songList/getSongs",
+            {"listId": list_id, "offset": offset, "count": 100},
+        )
+        batch = data.get("songList") or []
+        tracks.extend(batch)
+        if len(tracks) >= int(data.get("songCount") or 0):
+            break
+        next_offset = data.get("nextStartOffset")
+        if not batch or next_offset is None or int(next_offset) <= offset:
+            raise ValueError("小爱歌单未能完整读取")
+        offset = int(next_offset)
+    else:
+        raise ValueError("小爱歌单页数超限")
+    if provider == "qq":
+        return match_qq_playlist(songs, tracks)
+    if len(songs) != len(tracks):
+        return [None] * len(songs)
+    return [str(track.get("audioID") or "") or None for track in tracks]
 
 
 async def build_native_queue(songs, device, base_url):
     """Resolve display identities, while keeping audio URLs fresh until requested."""
     limiter = asyncio.Semaphore(8)
 
-    async def lookup(song):
+    try:
+        playlist_ids = await get_playlist_ids(songs, device)
+    except Exception:
+        playlist_ids = [None] * len(songs)
+
+    async def lookup(song, playlist_audio_id):
+        if playlist_audio_id:
+            return playlist_audio_id
         title = str(song.get("title") or "").strip()
         artist = str(song.get("artist") or "").strip()
         name = f"{title}-{artist}" if artist else title
@@ -17,7 +149,13 @@ async def build_native_queue(songs, device, base_url):
             return await device._get_audio_id(name, hide_unmatched=True)
 
     ids = [
-        str(value) for value in await asyncio.gather(*(lookup(song) for song in songs))
+        str(value)
+        for value in await asyncio.gather(
+            *(
+                lookup(song, audio_id)
+                for song, audio_id in zip(songs, playlist_ids, strict=True)
+            )
+        )
     ]
     reserved = set(ids)
     seen = set()
