@@ -1,6 +1,6 @@
 # XiaoMusic 在线音箱版
 
-这是基于 [hanxi/xiaomusic](https://github.com/hanxi/xiaomusic) 的精简分支：从 QQ 音乐或网易云音乐获取歌曲和歌单，将播放链接推送到小爱音箱。一个容器内运行 XiaoMusic 和两个音乐平台接口，首页直接进入播放器。
+这是基于 [hanxi/xiaomusic](https://github.com/hanxi/xiaomusic) 的精简版本：从 QQ 音乐或网易云音乐获取歌曲和歌单，将播放链接推送到小爱音箱。一个容器内运行 XiaoMusic 和两个音乐平台接口，首页直接进入播放器。
 
 > QQ 音乐和网易云音乐接口来自社区项目，平台接口、账号权限、地区和音箱固件都会影响实际可播放内容。
 
@@ -24,32 +24,46 @@
 
 ## Docker Compose 部署
 
-从 [Releases](https://github.com/anshifa958/xiaomusic/releases) 选择经过验证的精简镜像，使用对应提交的 `slim-<完整提交哈希>` 标签。**仓库根目录原有 Compose 的 `latest` 指向主分支镜像；要部署本精简分支，请明确指定 `slim-` 标签。**
+主分支最新镜像为 **`ghcr.io/anshifa958/xiaomusic:latest`**，支持 `linux/amd64`。每次主分支构建成功后，`latest` 会指向新镜像；已经运行的容器不会自动更新，需要手动拉取并重建。
 
-首次部署时创建目录：
+如需固定版本，可以使用 `ghcr.io/anshifa958/xiaomusic:sha-<完整提交哈希>`。具体提交可在 [GitHub Actions](https://github.com/anshifa958/xiaomusic/actions/workflows/docker-publish.yml) 或 [Releases](https://github.com/anshifa958/xiaomusic/releases) 查看。以下示例使用 `latest`。
+
+### 1. 创建部署目录
+
+以下以 Linux / fnOS 为例，路径仅供参考。fnOS 可通过 SSH 执行；若使用其他系统，请将 `/vol1/docker-projects/xiaomusic` 换成 Docker 可以访问的本地目录。
 
 ```bash
+mkdir -p /vol1/docker-projects/xiaomusic
+cd /vol1/docker-projects/xiaomusic
 mkdir -p conf music qq-music-auth
 # QQ 接口以 UID/GID 1000 运行，需要能够写入此目录。
 sudo chown 1000:1000 qq-music-auth
-chmod 700 qq-music-auth
+sudo chmod 700 qq-music-auth
 ```
 
-在部署目录创建 `.env`，将镜像标签替换为实际 Release 对应的完整提交哈希，并设置长期固定的 QQ 会话密钥：
+已有部署应使用原来的数据目录和 `.env`，不要覆盖已有文件。若目录权限不允许当前用户操作，请使用有权限的账号执行。
 
-```dotenv
-XIAOMUSIC_IMAGE=ghcr.io/anshifa958/xiaomusic:slim-<完整提交哈希>
-QQ_SESSION_SECRET=<至少32字节的随机密钥>
+### 2. 设置 QQ 会话密钥
+
+在部署目录首次创建 `.env`。密钥需要长期保持不变；以下命令仅在文件不存在时生成一个随机值：
+
+```bash
+if [ ! -e .env ]; then
+  umask 077
+  secret=$(openssl rand -hex 32) && printf 'QQ_SESSION_SECRET=%s\n' "$secret" > .env
+fi
 ```
 
-可用 `openssl rand -hex 32` 生成密钥。**已有部署或迁移时沿用原密钥**；更换密钥可能导致已保存的 QQ 登录会话无法恢复。
+如果系统没有 `openssl`，可以安装后执行，或自行在 `.env` 中设置至少 32 字节的随机密钥。**已有部署或迁移时沿用原密钥**；更换密钥可能导致已保存的 QQ 登录会话无法恢复。
 
-创建 `docker-compose.slim.yml`：
+### 3. 创建 Compose 文件
+
+在部署目录创建 `compose.yaml`，内容如下：
 
 ```yaml
 services:
   xiaomusic:
-    image: ${XIAOMUSIC_IMAGE:?请在.env中指定精简镜像标签}
+    image: ghcr.io/anshifa958/xiaomusic:latest
     container_name: xiaomusic
     restart: always
     platform: linux/amd64
@@ -65,16 +79,30 @@ services:
       - ./qq-music-auth:/app/qq-auth
 ```
 
-启动并检查：
+`58090:8090` 中，`58090` 是服务器对外端口；如已被占用，可改成例如 `58091:8090`。访问地址和应用设置中的端口也要随之修改。容器名 `xiaomusic` 需在本机唯一；已有同名容器时，先迁移现有 Compose 配置或改用其他容器名。
+
+### 4. 拉取并启动
+
+在 `compose.yaml` 所在目录执行：
 
 ```bash
-docker compose -f docker-compose.slim.yml config -q
-docker compose -f docker-compose.slim.yml pull
-docker compose -f docker-compose.slim.yml up -d
-docker compose -f docker-compose.slim.yml ps
+docker compose config -q
+docker compose pull
+docker compose up -d
+docker compose ps
+docker compose logs --tail=100 xiaomusic
 ```
 
-浏览器访问 `http://<服务器局域网地址>:58090/`。在“设置”中登录小米账号、选择音箱，并填写音箱可以访问到的服务地址和端口；然后在首页登录音乐平台。一个设备选择器同时用于播放器控制与在线歌曲、歌单播放。
+如果当前账号没有 Docker 权限，可在相应命令前加 `sudo`。浏览器访问 `http://<服务器局域网地址>:58090/`，例如 `http://192.168.1.10:58090/`，地址请替换为自己的服务器 IP。
+
+### 5. 登录与配置音箱
+
+1. 打开首页的“设置”，配置小米账号并完成登录。
+2. 在设置中填写音箱可以访问的服务器地址和端口。例如服务器 IP 为 `192.168.1.10`、映射端口为 `58090` 时，使用对应的局域网地址和端口；不要填写音箱自身的地址或容器内部的 `127.0.0.1`。
+3. 返回首页，在设备选择器中选择小爱音箱。该选择器同时用于播放器和在线歌曲、歌单。
+4. 在首页分别扫码登录 QQ 音乐、网易云音乐，选择优先平台后搜索歌曲或打开歌单。
+
+如果需要语音点歌，在首页打开“语音口令”；音箱应与登录的小米账号关联。
 
 ## 配置与数据
 
@@ -83,25 +111,27 @@ docker compose -f docker-compose.slim.yml ps
 | `conf/` | 小米账号与应用配置、音乐平台登录信息、优先平台和播放模式设置 |
 | `qq-music-auth/` | QQ 音乐设备身份和加密会话 |
 | `music/` | 语音提示等运行时临时文件目录，不作为本地音乐库扫描 |
-| `.env` | 镜像标签和 QQ 会话密钥 |
+| `.env` | QQ 会话密钥 |
 
-迁移前安全备份这些目录与 `.env`，并保留目录权限和原会话密钥。它们可能包含登录信息，不应提交到代码仓库或公开分享。更新时先核对新镜像标签，再拉取并重建容器；旧镜像和 Compose 配置可作为回退依据。
+迁移前安全备份这些目录与 `.env`，并保留目录权限和原会话密钥。它们可能包含登录信息，不应提交到代码仓库或公开分享。固定版本部署时，在 Compose 中指定完整提交标签，便于核对和回退。
 
 默认平台初始为 QQ 音乐；更改后保存在 `conf/voice-preference.json`，对其他浏览器和语音请求同样生效。播放模式以音箱返回的顺序循环、单曲循环或随机播放为准，并保存在 `conf/platform-play-modes.json`，读取失败时使用保存的模式。
 
 ## 常用操作
 
 ```bash
-# 查看运行状态和日志
-docker compose -f docker-compose.slim.yml ps
-docker compose -f docker-compose.slim.yml logs -f xiaomusic
+# 进入部署目录后查看运行状态和日志
+cd /vol1/docker-projects/xiaomusic
+docker compose ps
+docker compose logs -f xiaomusic
 
-# 修改 .env 中的镜像标签后更新
-docker compose -f docker-compose.slim.yml pull
-docker compose -f docker-compose.slim.yml up -d
+# 拉取主分支最新镜像并更新容器
+docker compose pull
+docker compose up -d
+docker compose ps
 
 # 停止并移除容器；绑定的数据目录仍保留
-docker compose -f docker-compose.slim.yml down
+docker compose down
 ```
 
 如页面显示旧布局，先刷新浏览器；如果音箱无法播放，检查设置中的服务地址是否能从音箱访问、平台是否登录，以及账号是否有该歌曲的播放权限。语音不响应时，检查首页“语音口令”开关、音箱绑定和小米账号状态。
@@ -128,7 +158,7 @@ docker compose -f docker-compose.slim.yml down
 
 QQ 音乐 API 和网易云 API 的固定版本已纳入 [`vendor/`](vendor/)，构建时不再拉取其上游源码；Python 和 Node.js 第三方依赖仍需从各自的包仓库安装。来源、版本及裁剪范围见 [vendor/README.md](vendor/README.md)。构建产物保留许可证和版权说明，普通依赖文档、源码映射与 TypeScript 声明不进入运行镜像。
 
-精简分支的 GitHub Actions 工作流会构建并验证 `linux/amd64` 整合镜像，发布 `slim-<完整提交哈希>` 标签及对应的预发布镜像包。项目测试：
+主分支的 GitHub Actions 工作流构建并发布 `linux/amd64` 整合镜像，提供 `latest` 和 `sha-<完整提交哈希>` 标签，并更新 Release 中的镜像包。项目测试：
 
 ```bash
 python -m unittest discover -s tests -v
