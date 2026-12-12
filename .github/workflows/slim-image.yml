@@ -49,6 +49,8 @@ jobs:
           trap 'docker logs slim-smoke; docker rm -f slim-smoke' EXIT
           for attempt in $(seq 1 60); do
             if docker exec slim-smoke python3 -c 'import socket; [socket.create_connection(("127.0.0.1", p), timeout=1).close() for p in (3000, 3200, 8090)]'; then
+              docker exec slim-smoke python3 -c 'import json,urllib.request; q=json.load(urllib.request.urlopen("http://127.0.0.1:3200/login/channels",timeout=10)); n=json.load(urllib.request.urlopen("http://127.0.0.1:3000/login/qr/create?key=smoketest",timeout=10)); assert q and n["data"]["qrurl"].endswith("smoketest")'
+              docker exec slim-smoke node -e 'const r=require("/opt/xiaomusic-qq/node_modules/@yakult-green-tea/qq-music-api/dist/src/routes/manifest").routeManifest.map(x=>x.path); for (const p of ["/login/qr/key","/login/qr/create","/login/qr/check","/login/status","/logout","/search","/user/playlist","/user/playlist-detail","/getMusicPlay/:songmid?","/getSongInfo/:songmid?/:songid?"]) if (!r.includes(p)) throw Error("missing route "+p)'
               exit 0
             fi
             sleep 2

@@ -1,0 +1,45 @@
+/* A compact player beside the online library, with a stacked mobile layout. */
+body.index_page {
+  display: grid;
+  grid-template-columns: minmax(260px, 330px) minmax(0, 850px);
+  justify-content: center;
+  align-items: start;
+  gap: 28px;
+  margin: 0;
+  padding: 40px 28px;
+  background: #f5f7f8;
+  color: #20232b;
+}
+.index_page .player {
+  position: sticky;
+  top: 28px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 27px 22px;
+  border: 1px solid #edf0f2;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 14px 38px rgba(42, 51, 64, .06);
+}
+.index_page .player h1 { font-size: 20px; margin: 2px 0 26px; text-align: left; letter-spacing: -.03em; }
+.index_page .player .version-link { font-size: 11px; color: #8e98a3; }
+.index_page #rewindDiv, .index_page #forwardDiv, .index_page #speedDiv { display: none !important; }
+.index_page .device-selector { border-radius: 10px; background: #f7f9f9; border-color: #e7ebec; }
+.index_page .label-with-toggle { font-size: 12px; color: #7e8791; }
+.index_page .audio-section { margin: 34px 0 10px; }
+.index_page .current-song { color: #27303a; font-weight: 650; }
+.index_page .control-button.play, .index_page .play { color: #1eaf68; }
+.index_page .mode-controls { border-color: #edf0f2; }
+.index_page .mode-controls .icon-item { background: #f7f9f9; border-radius: 12px; }
+.index_page .mode-controls .icon-item:hover { background: #edf9f2; }
+.index_page .integrated-online { width: 100%; max-width: none; margin: 0; }
+.index_page .integrated-online iframe { min-height: 720px; }
+.index_page .footer { position: static; grid-column: 1 / -1; margin-top: 0; color: #a1a8b0; font-size: 11px; letter-spacing: .08em; }
+@media (max-width: 800px) {
+  body.index_page { display: flex; flex-direction: column; gap: 20px; align-items: stretch; padding: 18px 14px 36px; }
+  .index_page .player { position: static; padding: 20px; }
+  .index_page .player h1 { margin-bottom: 18px; }
+  .index_page .audio-section { margin-top: 22px; }
+  .index_page .footer { text-align: center; }
+}

@@ -2,9 +2,12 @@
 
 import ast
 import asyncio
+import json
 import logging
 import math
+import os
 import random
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -39,6 +42,10 @@ def extract_class(path, name, methods, namespace):
 methods = {
     "platform_playlist_play",
     "platform_play_songs",
+    "_platform_mode_path",
+    "_platform_saved_mode",
+    "_platform_remember_mode",
+    "_platform_detect_mode",
     "_platform_play_queue_item",
     "_platform_play_queue_item_impl",
     "_platform_start_native_queue",
@@ -79,6 +86,8 @@ ns = {
     "math": math,
     "platform_music_service": service,
     "build_native_queue": build_native_queue,
+    "json": json,
+    "os": os,
 }
 Player = extract_class("xiaomusic/xiaomusic.py", "XiaoMusic", methods, ns)
 Parser = extract_class(
@@ -109,6 +118,8 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.p._platform_queues = {}
         self.p._platform_queue_tasks = {}
         self.p.log = logging.getLogger("test")
+        self.mode_dir = tempfile.TemporaryDirectory()
+        self.p.config = SimpleNamespace(conf_path=self.mode_dir.name)
         self.p.play_url = AsyncMock(return_value=[{"code": 0}])
         self.p.music_library = SimpleNamespace(_get_proxy_url=lambda url, is_radio: url)
         self.mina = SimpleNamespace(
@@ -142,6 +153,36 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.p.cancel_platform_queue("d")
         await asyncio.sleep(0)
+        self.mode_dir.cleanup()
+
+    async def test_speaker_mode_preserved_when_queue_is_replaced(self):
+        self.device.get_player_status.return_value = {"loop_type": 3}
+        await self.p.platform_play_songs("d", "netease", self.songs)
+        self.assertEqual(self.p._platform_queues["d"]["mode"], "random")
+        self.device.get_player_status.side_effect = RuntimeError("offline")
+        await self.p.platform_play_songs("d", "qq", self.songs)
+        self.assertEqual(self.p._platform_queues["d"]["mode"], "random")
+        self.p.cancel_platform_queue("d")
+        self.assertEqual(self.p._platform_saved_mode("d"), "random")
+
+    async def test_selected_song_starts_full_native_playlist(self):
+        del self.p._platform_start_native_queue
+        self.p.config = SimpleNamespace(
+            hostname="http://speaker-host",
+            public_port=58090,
+            conf_path=self.mode_dir.name,
+        )
+        self.device._get_audio_id = AsyncMock(side_effect=["101", "102"])
+        self.device.get_player_status.return_value = {"loop_type": 3}
+        service.playlist_detail = AsyncMock(return_value={"data": self.songs})
+        await self.p.platform_playlist_play("d", "netease", "list", "My list", "2")
+        queue = self.p._platform_queues["d"]
+        self.assertEqual(len(queue["songs"]), 2)
+        self.assertEqual(queue["current_index"], 1)
+        self.assertEqual(
+            self.mina.ubus_request.await_args.args[3]["startaudioid"], "102"
+        )
+        self.mina.player_set_loop.assert_awaited_once_with("speaker", type=3)
 
     async def test_queue_pause_resume_and_seek(self):
         await self.p.platform_play_songs("d", "netease", self.songs, "daily")
@@ -208,6 +249,7 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_position_poll_does_not_cancel_song_transition(self):
         await self.p.platform_play_songs("d", "netease", self.songs)
+        self.device.get_player_status.reset_mock()
         self.p._platform_queues["d"]["last_sync"] = 0
         entered = asyncio.Event()
         release = asyncio.Event()

@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 
 <head>
+    <meta charset="utf-8" />
     <link rel="icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width" />
     <title>小爱音箱操控面板</title>
@@ -152,81 +153,17 @@
 
         <div class="advanced-config-content" id="advancedConfigContent">
             <div class="config-tabs" role="tablist" aria-label="高级配置分类">
-                <button type="button" class="config-tab-button active" data-tab="filepath" role="tab" aria-selected="true" aria-controls="tab-filepath">文件路径</button>
-                <button type="button" class="config-tab-button" data-tab="filewatch" role="tab" aria-selected="false" aria-controls="tab-filewatch">文件监控</button>
-                <button type="button" class="config-tab-button" data-tab="playback" role="tab" aria-selected="false" aria-controls="tab-playback">播放控制</button>
+                <button type="button" class="config-tab-button active" data-tab="playback" role="tab" aria-selected="true" aria-controls="tab-playback">播放控制</button>
                 <button type="button" class="config-tab-button" data-tab="search" role="tab" aria-selected="false" aria-controls="tab-search">搜索匹配</button>
-                <button type="button" class="config-tab-button" data-tab="audio" role="tab" aria-selected="false" aria-controls="tab-audio">音频处理</button>
                 <button type="button" class="config-tab-button" data-tab="tts" role="tab" aria-selected="false" aria-controls="tab-tts">语音TTS</button>
                 <button type="button" class="config-tab-button" data-tab="voicecmd" role="tab" aria-selected="false" aria-controls="tab-voicecmd">语音命令</button>
-                <button type="button" class="config-tab-button" data-tab="network" role="tab" aria-selected="false" aria-controls="tab-network">网络下载</button>
                 <button type="button" class="config-tab-button" data-tab="device" role="tab" aria-selected="false" aria-controls="tab-device">设备对话</button>
                 <button type="button" class="config-tab-button" data-tab="playlist" role="tab" aria-selected="false" aria-controls="tab-playlist">歌单定时</button>
                 <button type="button" class="config-tab-button" data-tab="security" role="tab" aria-selected="false" aria-controls="tab-security">安全访问</button>
                 <button type="button" class="config-tab-button" data-tab="other" role="tab" aria-selected="false" aria-controls="tab-other">其他</button>
             </div>
             <div class="config-tab-panels">
-                <div class="config-tab-content setting-panel active" id="tab-filepath" role="tabpanel">
-                    <div class="card-content">
-                    <div class="rows">
-                        <label for="music_path">音乐目录:</label>
-                        <input id="music_path" type="text" value="music" />
-
-                        <label for="download_path">音乐下载目录(必须是music的子目录):</label>
-                        <input id="download_path" type="text" value="music/download" />
-
-                        <label for="conf_path">配置文件目录:</label>
-                        <input id="conf_path" type="text" />
-
-                        <label for="cache_dir">缓存文件目录:</label>
-                        <input id="cache_dir" type="text" value="music/cache" />
-
-                        <label for="cache_max_size_mb">在线歌曲缓存容量(MB, 0为不缓存):</label>
-                        <input id="cache_max_size_mb" type="number" value="500" />
-
-                        <label for="temp_path">临时文件目录:</label>
-                        <input id="temp_path" type="text" value="music/tmp" />
-
-                        <label for="ffmpeg_location">ffmpeg路径:</label>
-                        <input id="ffmpeg_location" type="text" value="./ffmpeg/bin" />
-                    </div>
-                    </div>
-                </div>
-
-                <div class="config-tab-content setting-panel" id="tab-filewatch" role="tabpanel">
-                    <div class="card-content">
-                    <div class="rows">
-                        <label for="enable_file_watch">启用目录监控(自动刷新音乐列表):</label>
-                        <select id="enable_file_watch">
-                            <option value="true">开启</option>
-                            <option value="false" selected>关闭</option>
-                        </select>
-
-                        <label for="file_watch_debounce">刷新列表延迟时间(秒):</label>
-                        <input id="file_watch_debounce" type="number" value="10" />
-
-                        <label for="enable_auto_clean_temp">启用定时清理临时文件(每日凌晨3点):</label>
-                        <select id="enable_auto_clean_temp">
-                            <option value="true" selected>开启</option>
-                            <option value="false">关闭</option>
-                        </select>
-
-                        <label for="exclude_dirs">忽略目录(逗号分割):</label>
-                        <input id="exclude_dirs" type="text" value="@eaDir,tmp" />
-
-                        <label for="ignore_tag_dirs">不扫描标签信息目录(逗号分割):</label>
-                        <input id="ignore_tag_dirs" type="text" value="" />
-
-                        <label for="music_path_depth">目录深度:</label>
-                        <input id="music_path_depth" type="number" value="10" />
-
-                        <label for="recently_added_playlist_len">最近新增的歌曲数量:</label>
-                        <input id="recently_added_playlist_len" type="number" value="50" />
-                    </div>
-                    </div>
-                </div>
-
-                <div class="config-tab-content setting-panel" id="tab-playback" role="tabpanel">
+                <div class="config-tab-content setting-panel active" id="tab-playback" role="tabpanel">
                     <div class="card-content">
                     <div class="rows">
                         <label for="delay_sec">下一首歌延迟播放秒数(支持负数):</label>
@@ -307,39 +244,6 @@
                     </div>
                 </div>
 
-                <div class="config-tab-content setting-panel" id="tab-audio" role="tabpanel">
-                    <div class="card-content">
-                    <div class="rows">
-                        <label for="get_duration_type">获取时长方式:</label>
-                        <select id="get_duration_type">
-                            <option value="ffprobe" selected>ffprobe</option>
-                            <option value="mutagen">mutagen</option>
-                        </select>
-
-                        <label for="loudnorm">均衡歌曲音量大小(loudnorm滤镜):</label>
-                        <input id="loudnorm" type="text" placeholder="loudnorm=I=-14:TP=-1.5:LRA=6" />
-
-                        <label for="remove_id3tag">去除MP3 ID3v2和填充:</label>
-                        <select id="remove_id3tag">
-                            <option value="true">true</option>
-                            <option value="false" selected>false</option>
-                        </select>
-
-                        <label for="convert_to_mp3">转换为MP3:</label>
-                        <select id="convert_to_mp3">
-                            <option value="true">true</option>
-                            <option value="false" selected>false</option>
-                        </select>
-
-                        <label for="enable_save_tag">启用ID3标签写入文件:</label>
-                        <select id="enable_save_tag">
-                            <option value="true">true</option>
-                            <option value="false" selected>false</option>
-                        </select>
-                    </div>
-                    </div>
-                </div>
-
                 <div class="config-tab-content setting-panel" id="tab-tts" role="tabpanel">
                     <div class="card-content">
                     <div class="rows">
@@ -398,8 +302,6 @@
                 <div class="config-tab-content setting-panel" id="tab-voicecmd" role="tabpanel">
                     <div class="card-content">
                     <div class="rows">
-                        <label for="keywords_playlocal">播放本地歌曲口令:</label>
-                        <input id="keywords_playlocal" type="text" value="播放本地歌曲,本地播放歌曲" />
 
                         <label for="keywords_play">播放歌曲口令:</label>
                         <input id="keywords_play" type="text" value="播放歌曲,放歌曲" />
@@ -424,49 +326,6 @@
                             <option value="true">true</option>
                             <option value="false" selected>false</option>
                         </select>
-                    </div>
-                    </div>
-                </div>
-
-                <div class="config-tab-content setting-panel" id="tab-network" role="tabpanel">
-                    <div class="card-content">
-                    <div class="rows">
-                        <label for="search_prefix">XIAOMUSIC_SEARCH(歌曲下载方式):</label>
-                        <select id="search_prefix">
-                            <option value="bilisearch:">bilisearch:</option>
-                            <option value="ytsearch:">ytsearch:</option>
-                        </select>
-
-                        <label for="proxy">XIAOMUSIC_PROXY(ytsearch需要):</label>
-                        <input id="proxy" type="text" placeholder="http://192.168.2.5:8080" />
-
-                        <label for="web_music_proxy">网络歌曲过代理:</label>
-                        <select id="web_music_proxy">
-                            <option value="true" selected>true</option>
-                            <option value="false">false</option>
-                        </select>
-
-                        <label for="disable_download">关闭下载功能:</label>
-                        <select id="disable_download">
-                            <option value="true">true</option>
-                            <option value="false" selected>false</option>
-                        </select>
-
-                        <label for="enable_yt_dlp_cookies">启用yt-dlp-cookies(需要先上传yt-dlp-cookies.txt文件):</label>
-                        <select id="enable_yt_dlp_cookies">
-                            <option value="true">true</option>
-                            <option value="false" selected>false</option>
-                        </select>
-
-                        <label for="yt_dlp_cookies_file">上传yt_dlp_cookies.txt文件:<a
-                                href="https://xdocs.hanxi.cc/issues/210.html" target="_blank">文档</a></label>
-                        <div class="file-upload-section">
-                            <input id="yt_dlp_cookies_file" name="file" type="file" />
-                            <button id="upload_yt_dlp_cookie">
-                                <span class="material-icons">upload_file</span>
-                                <span>上传yt_dlp_cookies</span>
-                            </button>
-                        </div>
                     </div>
                     </div>
                 </div>
@@ -499,18 +358,6 @@
                 <div class="config-tab-content setting-panel" id="tab-playlist" role="tabpanel">
                     <div class="card-content">
                     <div class="rows">
-                        <label for="music_list_url" class="setting-label">歌单地址:
-                            <button class="option-inline mini-button" id="get_music_list">
-                                <span class="material-icons">sync_alt</span>
-                                <span>获取歌单</span>
-                            </button>
-                        </label>
-                        <input id="music_list_url" type="text"
-                            value="https://gist.githubusercontent.com/hanxi/dda82d964a28f8110f8fba81c3ff8314/raw/example.json" />
-
-                        <label for="music_list_json">歌单内容:<a href="https://xdocs.hanxi.cc/issues/78.html"
-                                target="_blank">格式文档</a></label>
-                        <textarea id="music_list_json" type="text"></textarea>
 
                         <label for="crontab_json">定时任务:<a href="https://xdocs.hanxi.cc/issues/182.html"
                                 target="_blank">格式文档</a></label>
@@ -569,14 +416,6 @@
             </div>
             <div class="section-content collapsed" id="operationContent">
                 <div class="button-grid">
-                    <button id="refresh_music_tag">
-                        <span class="material-icons">refresh</span>
-                        <span>刷新tag</span>
-                    </button>
-                    <button id="clear_cache">
-                        <span class="material-icons">delete_sweep</span>
-                        <span>清空缓存</span>
-                    </button>
                     <button id="cleantempdir">
                         <span class="material-icons">folder_delete</span>
                         <span>清空临时目录</span>
@@ -605,33 +444,6 @@
                         <div class="link-card-content">
                             <div class="link-card-title">接口文档</div>
                             <div class="link-card-description">查看 API 接口文档</div>
-                        </div>
-                    </a>
-                    <a href="./m3u.html" target="_blank" class="link-card">
-                        <div class="link-card-icon">
-                            <span class="material-icons">swap_horiz</span>
-                        </div>
-                        <div class="link-card-content">
-                            <div class="link-card-title">m3u转换</div>
-                            <div class="link-card-description">转换 m3u 播放列表格式</div>
-                        </div>
-                    </a>
-                    <a href="./downloadtool.html" target="_blank" class="link-card">
-                        <div class="link-card-icon">
-                            <span class="material-icons">cloud_download</span>
-                        </div>
-                        <div class="link-card-content">
-                            <div class="link-card-title">歌曲下载工具</div>
-                            <div class="link-card-description">在线搜索并下载歌曲</div>
-                        </div>
-                    </a>
-                    <a href="./merge/index.html" target="_blank" class="link-card">
-                        <div class="link-card-icon">
-                            <span class="material-icons">merge_type</span>
-                        </div>
-                        <div class="link-card-content">
-                            <div class="link-card-title">歌单合并工具</div>
-                            <div class="link-card-description">合并多个歌单文件</div>
                         </div>
                     </a>
                 </div>

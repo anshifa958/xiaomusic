@@ -14,20 +14,14 @@ from collections import OrderedDict
 from dataclasses import asdict
 from urllib.parse import parse_qs, urlparse
 
-from xiaomusic.const import SUPPORT_MUSIC_TYPE
 from xiaomusic.events import CONFIG_CHANGED
 from xiaomusic.utils.file_utils import (
-    clean_old_caches,
-    is_cache_valid,
     not_in_dirs,
-    traverse_music_directory,
 )
 from xiaomusic.utils.music_utils import (
     Metadata,
     build_cache_file_path,
     extract_audio_metadata,
-    get_local_music_duration,
-    get_web_music_duration,
     save_picture_by_base64,
     set_music_tag_to_file,
 )
@@ -107,57 +101,15 @@ class MusicLibrary:
         self.playlist_music_urls = {}  # 同步清空
         all_music_by_dir = {}
 
-        # 扫描本地音乐目录
-        exclude_dirs_set = self.config.get_exclude_dirs_set()
-        local_musics = traverse_music_directory(
-            self.config.music_path,
-            depth=self.config.music_path_depth,
-            exclude_dirs=exclude_dirs_set,
-            support_extension=SUPPORT_MUSIC_TYPE,
-        )
-
-        for dir_name, files in local_musics.items():
-            if len(files) == 0:
-                continue
-
-            # 处理目录名称
-            if dir_name == os.path.basename(self.config.music_path):
-                dir_name = "其他"
-            if (
-                self.config.music_path != self.config.download_path
-                and dir_name == os.path.basename(self.config.download_path)
-            ):
-                dir_name = "下载"
-
-            if dir_name not in all_music_by_dir:
-                all_music_by_dir[dir_name] = {}
-
-            for file in files:
-                # 歌曲名字相同会覆盖
-                filename = os.path.basename(file)
-                (name, _) = os.path.splitext(filename)
-                self.all_music[name] = file
-                all_music_by_dir[dir_name][name] = True
-                self.log.debug(f"gen_all_music_list {name}:{dir_name}:{file}")
-
+        # Online-only edition: do not scan local music directories.
         # 初始化播放列表（使用 OrderedDict 保持顺序）
         self.music_list = OrderedDict(
             {
                 "所有歌曲": [],
                 "所有电台": [],
                 "全部": [],  # 包含所有歌曲和所有电台
-                "下载": [],  # 下载目录下的
-                "其他": [],  # 主目录下的
-                "最近新增": [],  # 按文件时间排序
             }
         )
-
-        # 最近新增(不包含网络歌单)
-        self.music_list["最近新增"] = sorted(
-            self.all_music.keys(),
-            key=lambda x: os.path.getmtime(self.all_music[x]),
-            reverse=True,
-        )[: self.config.recently_added_playlist_len]
 
         # 补充网络歌单
         try:
@@ -859,136 +811,13 @@ class MusicLibrary:
             return False
 
     async def get_music_duration(self, name: str, playlist_name: str = None) -> float:
-        """获取歌曲时长
-
-        优先从缓存中读取，如果缓存中没有则获取并缓存
-        注意：此方法不处理在线音乐，在线音乐的时长获取在 music_url 中处理
-
-        Args:
-            name: 歌曲名称
-
-        Returns:
-            float: 歌曲时长（秒），失败返回 0
-        """
-        # 检查歌曲是否存在
-        if name not in self.all_music:
-            self.log.warning(f"歌曲 {name} 不存在")
-            return 0
-
-        # 电台直接返回 0
+        """Use supplied metadata without downloading songs to measure duration."""
         if self.is_web_radio_music(name):
-            self.log.info(f"电台 {name} 不会有播放时长")
             return 0
-
-        # --- 优化后的网络音乐时长获取及持久化缓存 ---
-        if self.is_web_music(name):
-            try:
-                # 直接从字典里拿原始带 base64 的数据，防止被下层函数截胡
-                raw_url = None
-                if playlist_name:
-                    raw_url = self.playlist_music_urls.get(f"{playlist_name}::{name}")
-                if not raw_url:
-                    raw_url = self.all_music.get(name)
-
-                # 尝试计算缓存路径 (利用最原始的 URL)
-                cache_path = None
-                if getattr(self.config, "cache_max_size_mb", 0) > 0 and raw_url:
-                    cache_path = self._extract_cache_path_from_url(raw_url, name)
-
-                # 分支判断：检查物理缓存
-                # 如果物理文件在，直接测
-                if cache_path:
-                    cache_status = is_cache_valid(cache_path)
-
-                    if cache_status == -1:
-                        self.log.warning(
-                            f"获取时长时命中负向缓存(死链)，直接返回0: {name}"
-                        )
-                        return 0
-                    elif cache_status == 1:
-                        os.utime(cache_path, None)
-
-                        if name in self._web_music_duration_cache:
-                            self.log.debug(f"物理文件存在，命中内存时长: {name}")
-                            return self._web_music_duration_cache[name]
-
-                        duration = await get_local_music_duration(
-                            cache_path, self.config
-                        )
-                        self.log.info(
-                            f"命中物理缓存: {cache_path}, 测得时长: {duration}"
-                        )
-                        if duration > 0:
-                            self._web_music_duration_cache[name] = duration
-                        return duration
-
-                # 4. 如果走到这里，说明【没开启缓存】或者【文件不存在/预下载失败】
-                # 此时我们才需要真正去拿能够下载的最终 URL
-                url, origin_url = await self._get_web_music_url(name, playlist_name)
-
-                # 【情况 A】没开缓存功能，走兜底临时文件下载
-                if not cache_path:
-                    if name in self._web_music_duration_cache:
-                        return self._web_music_duration_cache[name]
-                    duration, _ = await get_web_music_duration(url, self.config, None)
-                    if duration > 0:
-                        self._web_music_duration_cache[name] = duration
-                    return duration
-
-                # 【情况 B】开启了缓存，但物理文件缺失，强制下载并缓存
-                self.log.info(f"缓存文件缺失，强制触发重新下载: {name}")
-                duration, _ = await get_web_music_duration(url, self.config, cache_path)
-
-                # 下载完后后台清理与记账
-                if duration > 0:
-                    self._web_music_duration_cache[name] = duration
-                    cleanup_task = asyncio.create_task(
-                        asyncio.to_thread(
-                            clean_old_caches,
-                            self.config.cache_dir,
-                            getattr(self.config, "cache_max_size_mb", 0),
-                            self.config.cache_song_name,
-                        )
-                    )
-                    cleanup_task.add_done_callback(lambda t: t.exception())
-
-                return duration
-
-            except Exception as e:
-                self.log.exception(f"获取网络音乐 {name} 时长失败: {e}")
-                return 0
-
-        # 本地音乐：使用持久化缓存
-        # 先检查缓存中是否有时长信息
-        if name in self.all_music_tags:
-            duration = self.all_music_tags[name].get("duration", 0)
-            if duration > 0:
-                self.log.debug(f"从缓存读取本地音乐 {name} 时长: {duration} 秒")
-                return duration
-
-        # 缓存中没有，需要获取时长
-        duration = 0
-        try:
-            filename = self.all_music[name]
-            if os.path.exists(filename):
-                duration = await get_local_music_duration(filename, self.config)
-                self.log.info(f"本地音乐 {name} 时长: {duration} 秒")
-            else:
-                self.log.warning(f"本地音乐文件 {filename} 不存在")
-
-            # 获取到时长后，更新到缓存并持久化
-            if duration > 0:
-                if name not in self.all_music_tags:
-                    self.all_music_tags[name] = asdict(Metadata())
-                self.all_music_tags[name]["duration"] = duration
-                # 保存缓存
-                self.try_save_tag_cache()
-                self.log.info(f"已缓存本地音乐 {name} 时长: {duration} 秒")
-
-        except Exception as e:
-            self.log.exception(f"获取本地音乐 {name} 时长失败: {e}")
-
-        return duration
+        metadata = self.all_music_tags.get(name, {})
+        return metadata.get("duration", 0) or self._web_music_duration_cache.get(
+            name, 0
+        )
 
     def refresh_music_tag(self):
         """刷新音乐标签（给前端调用）"""
@@ -1207,89 +1036,15 @@ class MusicLibrary:
 
         self.log.info(f"get_music_url web music. name:{name}, url:{url}")
 
-        # --- 小爱音箱端缓存截胡逻辑 ---
-        if getattr(self.config, "cache_max_size_mb", 0) > 0:
-            cache_path = self._extract_cache_path_from_url(url, name)
-            if cache_path:
-                cache_status = is_cache_valid(cache_path)
-                if cache_status == -1:
-                    # 确诊死链，直接打回空链接，触发秒切
-                    self.log.warning(
-                        f"命中负向缓存(死链墓碑)，拒绝网络请求，直接跳过: {name}"
-                    )
-                    return "", None
-
-                if cache_status == 1:
-                    # 正常命中缓存
-                    os.utime(cache_path, None)  # 刷新保命时间
-                    local_url = self._get_file_url(cache_path)
-                    self.log.info(f"音箱端命中本地缓存，直链下发: {local_url}")
-                    return local_url, None
-        # --- 音箱截胡逻辑结束 ---
-
         # 需要通过API获取真实播放地址
         if self.is_need_use_play_music_api(name):
             url = await self._get_url_from_api(name, url)
             if not url:
                 return "", None
 
-        # 是否需要代理
-        # 对 bilibili 页面 URL，优先解析为真实音频/CDN URL；成功后再走 proxy，避免 /proxy 只拿到 HTML 页面。
-        is_bilibili_page = isinstance(url, str) and (
-            "bilibili.com/video/" in url or "b23.tv/" in url
-        )
+        # Remote streams are passed through unchanged; this edition does not transcode.
         resolved_origin_url = url
-        if is_bilibili_page:
-            try:
-                import asyncio
-
-                cmd = [
-                    "yt-dlp",
-                    "-f",
-                    "ba",
-                    "-g",
-                    "--no-playlist",
-                    "--user-agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-                ]
-                if self.config.enable_yt_dlp_cookies:
-                    cmd += ["--cookies", f"{self.config.yt_dlp_cookies_path}"]
-                cmd += [url]
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                stdout, stderr = await proc.communicate()
-                lines = [
-                    line.strip()
-                    for line in stdout.decode(errors="replace").splitlines()
-                    if line.strip()
-                ]
-                resolved = lines[0] if lines else ""
-                if proc.returncode == 0 and resolved:
-                    self.log.info(
-                        f"resolved bilibili page url via yt-dlp. name:{name}, page_url:{url}, resolved_url:{resolved}"
-                    )
-                    resolved_origin_url = resolved
-                else:
-                    self.log.warning(
-                        f"resolve bilibili page url via yt-dlp failed, code:{proc.returncode}, stderr:{stderr.decode(errors='replace')[:500]}, page_url:{url}"
-                    )
-                    resolved = await self.url_cache.get(url, {}, self.config)
-                    if resolved:
-                        self.log.info(
-                            f"resolved bilibili page url via api fallback. name:{name}, page_url:{url}, resolved_url:{resolved}"
-                        )
-                        resolved_origin_url = resolved
-                    else:
-                        self.log.warning(
-                            f"resolve bilibili page url failed, fallback to page url. name:{name}, page_url:{url}"
-                        )
-            except Exception as e:
-                self.log.exception(
-                    f"resolve bilibili page url exception. name:{name}, page_url:{url}, err:{e}"
-                )
+        is_bilibili_page = False
 
         if self.config.web_music_proxy or url.startswith("self://") or is_bilibili_page:
             # 判断是否为电台，传入 radio 参数

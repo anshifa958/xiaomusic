@@ -266,32 +266,6 @@ $(function () {
     });
   });
 
-  $("#get_music_list").on("click", () => {
-    var music_list_url = $("#music_list_url").val();
-    console.log("music_list_url", music_list_url);
-    var data = {
-      url: music_list_url,
-    };
-    $.ajax({
-      type: "POST",
-      url: "/downloadjson",
-      contentType: "application/json",
-      data: JSON.stringify(data),
-      success: (res) => {
-        if (res.ret == "OK") {
-          $("#music_list_json").val(res.content);
-        } else {
-          console.log(res);
-          alert(res.ret);
-        }
-      },
-      error: (res) => {
-        console.log(res);
-        alert(res);
-      },
-    });
-  });
-
   $("#refresh_music_tag").on("click", () => {
     $.ajax({
       type: "POST",

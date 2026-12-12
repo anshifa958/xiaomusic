@@ -26,6 +26,7 @@ from fastapi.openapi.utils import (
 )
 from fastapi.responses import (
     FileResponse,
+    RedirectResponse,
 )
 from qrcode.main import QRCode
 from starlette.background import (
@@ -57,10 +58,7 @@ mi_jia_api = MiJiaAPI(auth_data_path=auth_data_path)
 @router.get("/")
 async def read_index():
     """首页"""
-    folder = os.path.dirname(
-        os.path.dirname(os.path.dirname(__file__))
-    )  # xiaomusic 目录
-    return FileResponse(f"{folder}/static/index.html")
+    return RedirectResponse("/static/default/index.html", status_code=302)
 
 
 @router.get("/api/get_qrcode")

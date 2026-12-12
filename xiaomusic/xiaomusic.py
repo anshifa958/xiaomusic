@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+import json
 import logging
 import math
 import os
@@ -27,7 +28,6 @@ from xiaomusic.conversation import ConversationPoller
 from xiaomusic.crontab import Crontab
 from xiaomusic.device_manager import DeviceManager
 from xiaomusic.events import CONFIG_CHANGED, DEVICE_CONFIG_CHANGED, EventBus
-from xiaomusic.file_watcher import FileWatcherManager
 from xiaomusic.music_library import MusicLibrary
 from xiaomusic.native_queue import build_native_queue
 from xiaomusic.online_music import OnlineMusicService
@@ -233,28 +233,11 @@ class XiaoMusic:
             await asyncio.sleep(3600)
 
     def start_file_watch(self):
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-
-        if not self.file_watcher:
-            self.file_watcher = FileWatcherManager(
-                config=self.config,
-                log=self.log,
-                on_change_callback=self._on_file_change,
-            )
-        self.file_watcher.start(loop)
-
-    def _on_file_change(self):
-        self.log.info("检测到目录音乐文件变化，正在刷新歌曲列表。")
-        self.music_library.gen_all_music_list()
-        # 更新每个设备的歌单
-        self.update_all_playlist()
+        """Local music watching is unavailable in the online-only edition."""
+        return None
 
     def stop_file_watch(self):
-        if self.file_watcher:
-            self.file_watcher.stop()
+        return None
 
     async def run_forever(self):
         self.log.info("run_forever start")
@@ -349,10 +332,7 @@ class XiaoMusic:
                 PLAY_TYPE_SIN: "single",
                 PLAY_TYPE_SEQ: "sequence",
             }
-            if self._platform_queues[did].get("native"):
-                await self.platform_control(did, "mode", modes[play_type])
-            else:
-                self._platform_queues[did]["mode"] = modes[play_type]
+            await self.platform_control(did, "mode", modes[play_type])
             return
         raise ValueError("请先选择在线歌曲或歌单播放")
 
@@ -460,25 +440,94 @@ class XiaoMusic:
         return await self.online_music_service.add_singer_song(list_name, name)
 
     async def platform_playlist_play(
-        self, did="", provider="", playlist_id="", playlist_name=""
+        self, did="", provider="", playlist_id="", playlist_name="", song_id=""
     ):
         """Play an online playlist as a URL-only queue; audio is never stored locally."""
         result = await platform_music_service.playlist_detail(provider, playlist_id)
         songs = result.get("data", [])
         if not songs:
             raise RuntimeError("歌单没有可播放歌曲")
-        return await self.platform_play_songs(did, provider, songs, playlist_name)
+        start_index = 0
+        if song_id:
+            start_index = next(
+                (i for i, song in enumerate(songs) if str(song.get("id")) == song_id),
+                -1,
+            )
+            if start_index < 0:
+                raise ValueError("歌曲已不在歌单中，请刷新歌单")
+        return await self.platform_play_songs(
+            did, provider, songs, playlist_name, start_index
+        )
 
-    async def platform_play_songs(self, did, provider, songs, name=""):
+    def _platform_mode_path(self):
+        return os.path.join(self.config.conf_path, "platform-play-modes.json")
+
+    def _platform_saved_mode(self, did):
+        try:
+            with open(self._platform_mode_path(), encoding="utf-8") as f:
+                mode = json.load(f).get(did)
+            if mode in ("sequence", "all", "one", "single", "random"):
+                return mode
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        return "sequence"
+
+    def _platform_remember_mode(self, did, mode):
+        try:
+            path = self._platform_mode_path()
+            try:
+                with open(path, encoding="utf-8") as f:
+                    modes = json.load(f)
+                if not isinstance(modes, dict):
+                    modes = {}
+            except (OSError, ValueError):
+                modes = {}
+            modes[did] = mode
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            temp = path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as f:
+                json.dump(modes, f, ensure_ascii=False)
+            os.replace(temp, path)
+        except (OSError, AttributeError) as exc:
+            self.log.warning("无法保存音箱播放模式：%s", exc)
+
+    async def _platform_detect_mode(self, did, fallback):
+        """Prefer the speaker's reported loop mode before replacing its queue."""
+        try:
+            status = await self.device_manager.devices[did].get_player_status()
+            loop_type = status.get("loop_type")
+            if loop_type == 0:
+                return "one"
+            if loop_type == 3:
+                return "random"
+            if loop_type == 1:
+                # These modes all use the speaker's sequential loop setting;
+                # retain the application's distinction when it is available.
+                return (
+                    fallback
+                    if fallback in ("sequence", "all", "single")
+                    else "sequence"
+                )
+        except Exception as exc:
+            self.log.warning("读取音箱播放模式失败：%s", exc)
+        return fallback
+
+    async def platform_play_songs(self, did, provider, songs, name="", start_index=0):
         if provider not in ("qq", "netease") or not songs:
             raise ValueError("没有可播放的在线歌曲")
+        if not isinstance(start_index, int) or not 0 <= start_index < len(songs):
+            raise ValueError("歌曲位置无效")
+        previous = self._platform_queues.get(did, {})
+        mode = previous.get("mode") or self._platform_saved_mode(did)
+        mode = await self._platform_detect_mode(did, mode)
+        self._platform_remember_mode(did, mode)
         self.cancel_platform_queue(did)
         self._platform_queues[did] = {
             "provider": provider,
             "songs": songs,
-            "index": 0,
+            "index": start_index,
             "name": name,
-            "mode": "sequence",
+            "mode": mode,
             "playing": False,
             "stopped": False,
             "elapsed": 0,
@@ -498,17 +547,10 @@ class XiaoMusic:
             raise RuntimeError("没有可控制的音箱")
         queue["transitioning"] = True
         try:
-            # Match the previous queue's behavior for unavailable first tracks.
-            while queue["songs"]:
-                try:
-                    await platform_music_service.get_play_url(
-                        queue["provider"], queue["songs"][0]["id"]
-                    )
-                    break
-                except Exception:
-                    queue["songs"] = queue["songs"][1:]
-            if not queue["songs"]:
-                raise RuntimeError("没有可播放的在线歌曲")
+            start_index = queue["index"]
+            await platform_music_service.get_play_url(
+                queue["provider"], queue["songs"][start_index]["id"]
+            )
             base = f"{self.config.hostname}:{self.config.public_port}"
             token, audio_ids, sentinel_id, music = await build_native_queue(
                 queue["songs"], device, base
@@ -528,7 +570,7 @@ class XiaoMusic:
                         device_id,
                         "player_play_music",
                         "mediaplayer",
-                        {"startaudioid": audio_ids[0], "music": music},
+                        {"startaudioid": audio_ids[start_index], "music": music},
                     )
                     for device_id in ids
                 ),
@@ -537,12 +579,22 @@ class XiaoMusic:
             if not all(self._platform_result_ok(result) for result in results):
                 raise RuntimeError("音箱没有确认歌单播放请求")
             loop_results = await asyncio.gather(
-                *(mina.player_set_loop(device_id, type=1) for device_id in ids),
+                *(
+                    mina.player_set_loop(
+                        device_id,
+                        type=0
+                        if queue["mode"] == "one"
+                        else 3
+                        if queue["mode"] == "random"
+                        else 1,
+                    )
+                    for device_id in ids
+                ),
                 return_exceptions=True,
             )
             if not all(self._platform_result_ok(result) for result in loop_results):
                 raise RuntimeError("音箱没有确认顺序播放模式")
-            self._platform_native_select(queue, 0, 0)
+            self._platform_native_select(queue, start_index, 0)
             queue["last_sync"] = time.monotonic()
             self._platform_queue_tasks[did] = asyncio.create_task(
                 self._platform_native_monitor(did, queue)
@@ -934,6 +986,7 @@ class XiaoMusic:
             if mode not in ("sequence", "all", "one", "single", "random"):
                 raise ValueError("不支持的播放模式")
             queue["mode"] = mode
+            self._platform_remember_mode(did, mode)
             queue["last_sync"] = time.monotonic()
         elif action == "seek":
             if queue.get("stopped") or not queue.get("current"):
@@ -1054,6 +1107,7 @@ class XiaoMusic:
                 },
             )
             queue["mode"] = mode
+            self._platform_remember_mode(did, mode)
             queue["last_sync"] = time.monotonic()
         elif action == "seek":
             try:

@@ -76,12 +76,10 @@ FROM run-${TARGETPLATFORM//\//-} AS runner
 RUN if [ -f /etc/alpine-release ]; then \
         # Alpine运行时依赖
         apk add --no-cache \
-        ffmpeg \
         nodejs; \
     else \
         # Debian运行时依赖
         apt-get update && apt-get install -y --no-install-recommends \
-        ffmpeg \
         nodejs \
         && rm -rf /var/lib/apt/lists/*; \
     fi
@@ -98,11 +96,6 @@ COPY --from=builder /app/holiday/ ./holiday/
 COPY --from=builder /app/xiaomusic.py .
 COPY --from=builder /app/xiaomusic/__init__.py /base_version.py
 COPY --from=builder /app/package.json .
-
-# 创建FFmpeg软链接目录（兼容不同系统的ffmpeg路径）
-RUN mkdir -p /app/ffmpeg/bin \
-    && ln -s $(which ffmpeg) /app/ffmpeg/bin/ffmpeg \
-    && ln -s $(which ffprobe) /app/ffmpeg/bin/ffprobe
 
 RUN touch /app/.dockerenv
 

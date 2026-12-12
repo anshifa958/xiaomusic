@@ -6,7 +6,6 @@
 import asyncio
 import copy
 import json
-import os
 import random
 import time
 from typing import TYPE_CHECKING
@@ -28,7 +27,6 @@ from xiaomusic.const import (
     TTS_COMMAND,
 )
 from xiaomusic.events import DEVICE_CONFIG_CHANGED
-from xiaomusic.utils.file_utils import chmodfile
 from xiaomusic.utils.text_utils import (
     custom_sort_key,
     list2str,
@@ -259,37 +257,11 @@ class XiaoMusicDevice:
         return await self._play(name=name, search_key=search_key)
 
     async def _check_and_download_music(self, name, search_key, allow_download):
-        """检查本地歌曲是否存在，如果不存在则根据参数决定是否下载
-
-        Args:
-            name: 歌曲名称
-            search_key: 搜索关键词
-            allow_download: 是否允许下载
-
-        Returns:
-            bool: True表示歌曲存在或下载成功，False表示歌曲不存在且不允许下载
-        """
+        """Only already-known online tracks can be played."""
         if self.xiaomusic.music_library.is_music_exist(name):
             return True
-
-        self.log.info(f"本地不存在歌曲{name}")
-
-        # 根据 allow_download 参数决定行为
-        if not allow_download:
-            # playlocal 的行为：不下载，直接提示
-            await self.do_tts(f"本地不存在歌曲{name}")
-            return False
-
-        # _play 的行为：检查配置决定是否下载
-        if self.config.disable_download:
-            await self.do_tts(f"本地不存在歌曲{name}")
-            return False
-
-        # 下载歌曲
-        await self.download(search_key, name)
-        # 把文件插入到播放列表里
-        await self.add_download_music(name)
-        return True
+        await self.do_tts(f"未找到在线歌曲{name}")
+        return False
 
     async def _play_internal(self, name="", search_key="", allow_download=True):
         """播放歌曲的内部统一实现
@@ -611,35 +583,12 @@ class XiaoMusicDevice:
         self._duration = sec
         await self.xiaomusic.analytics.send_play_event(name, sec, self.hardware)
 
-        is_radio = self.xiaomusic.music_library.is_web_radio_music(name)
-
-        # 5. 时长质检阶段：拦截下载回来的残次品
-        if sec <= 0.1:
-            if is_radio:
-                self.log.info(f"【{name}】是电台流，无限时长，免跳过")
-                self._play_failed_cnt = 0
-            else:
-                self._play_failed_cnt = getattr(self, "_play_failed_cnt", 0) + 1
-                self.log.warning(
-                    f"【{name}】资源无效(获取时长为 {sec})，触发自动跳过。连续失败次数: {self._play_failed_cnt}"
-                )
-
-                if self._play_failed_cnt >= 5:
-                    self.log.error(
-                        "连续获取歌曲失败达到 5 次，触发第一层终极熔断保护！"
-                    )
-                    self._play_failed_cnt = 0
-                    asyncio.ensure_future(
-                        self.xiaomusic.handle_fatal_error(
-                            self.did, "连续多次获取歌曲失败，已为您停止播放。"
-                        )
-                    )
-                else:
-                    await self.set_next_music_timeout(0.5)
-            return
-
-        # 只有通过了 404 探路存活 -> 发送指令成功 -> 质检测出时长正常，才允许重置清零！
+        # Missing metadata is not a playback failure. Without a duration we
+        # cannot schedule a timed next track; leave the speaker playing.
         self._play_failed_cnt = 0
+        if sec <= 0.1:
+            self.log.info("在线歌曲未提供时长，保持播放且不设置自动切歌计时器")
+            return
 
         # 计算自动添加歌曲的延迟时间
         if sec > 30:
@@ -660,11 +609,6 @@ class XiaoMusicDevice:
         # 发布设备配置变更事件
         if self.event_bus:
             self.event_bus.publish(DEVICE_CONFIG_CHANGED)
-
-        # --- 🌟 新增：触发预缓存下一首 🌟 ---
-        # 如果当前歌曲大于 2 秒，则在播放 20 秒后悄悄去下载下一首歌
-        if sec > 20:
-            await self.prefetch_next_song(20)
 
     def _get_proxy_probe_timeout(self, origin_url):
         try:
@@ -738,50 +682,6 @@ class XiaoMusicDevice:
         self.log.info("Download Process is still running.")
         return True
 
-    async def download(self, search_key, name):
-        """下载歌曲"""
-        if self._download_proc:
-            try:
-                self._download_proc.kill()
-            except ProcessLookupError:
-                pass
-
-        sbp_args = (
-            "yt-dlp",
-            f"{self.config.search_prefix}{search_key}",
-            "-x",
-            "--audio-format",
-            "mp3",
-            "--audio-quality",
-            "0",
-            "--paths",
-            self.config.download_path,
-            "-o",
-            f"{name}.mp3",
-            "--ffmpeg-location",
-            f"{self.ffmpeg_location}",
-            "--no-playlist",
-        )
-
-        if self.config.proxy:
-            sbp_args += ("--proxy", f"{self.config.proxy}")
-
-        if self.config.enable_yt_dlp_cookies:
-            sbp_args += ("--cookies", f"{self.config.yt_dlp_cookies_path}")
-
-        if self.config.loudnorm:
-            sbp_args += ("--postprocessor-args", f"-af {self.config.loudnorm}")
-
-        cmd = " ".join(sbp_args)
-        self.log.info(f"download cmd: {cmd}")
-        self._download_proc = await asyncio.create_subprocess_exec(*sbp_args)
-        await self.do_tts(f"正在下载歌曲{search_key}")
-        self.log.info(f"正在下载中 {search_key} {name}")
-        await self._download_proc.wait()
-        # 下载完成后，修改文件权限
-        file_path = os.path.join(self.config.download_path, f"{name}.mp3")
-        chmodfile(file_path)
-
     async def check_replay(self):
         """检查是否需要继续播放被打断的歌曲"""
         if self.is_playing and not self.isdownloading():
@@ -797,17 +697,6 @@ class XiaoMusicDevice:
             self.log.info(
                 f"不会继续播放歌曲. isplaying:{self.is_playing} isdownloading:{self.isdownloading()}"
             )
-
-    async def add_download_music(self, name):
-        """把下载的音乐加入播放列表"""
-        filepath = os.path.join(self.config.download_path, f"{name}.mp3")
-        self.xiaomusic.music_library.all_music[name] = filepath
-        # 应该很快，阻塞运行
-        await self.xiaomusic.music_library._gen_all_music_tag({name: filepath})
-        if name not in self._play_list:
-            self._play_list.append(name)
-            self.log.info(f"add_download_music add_music {name}")
-            self.log.debug(self._play_list)
 
     def get_music(self, direction="next"):
         """获取下一首或上一首音乐"""
