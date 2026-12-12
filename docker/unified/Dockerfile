@@ -13,7 +13,11 @@ ENV NODE_ENV=production
 RUN mkdir -p /app && chown node:node /app
 USER node
 WORKDIR /app
-RUN git clone --depth 1 --branch v4.42.0 https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced.git /app
+# The upstream v4.42.0 tag was removed; pin the commit used by the deployed image.
+RUN git init /app \
+    && git remote add origin https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced.git \
+    && git fetch --depth 1 origin 11a015de74234c6148b04805637c5e3ce0899da8 \
+    && git checkout --detach FETCH_HEAD
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 # Git history and repository tooling are not needed by the running API.
 RUN rm -rf .git .github .codegraph module_example
