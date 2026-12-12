@@ -51,10 +51,10 @@ body.index_page {
 .index_page .integrated-online { width: 100%; max-width: none; margin: 0; }
 .index_page .integrated-online iframe { min-height: 720px; }
 .index_page .footer { position: static; grid-column: 1 / -1; margin-top: 0; color: #a1a8b0; font-size: 11px; letter-spacing: .08em; }
-@media (min-width: 801px) and (min-height: 700px) {
-  body.index_page { height: 100dvh; min-height: 0; overflow-y: hidden; padding-top: 16px; padding-bottom: 16px; }
-  .index_page .integrated-online iframe { min-height: 0; }
-  .index_page .footer { display: none; }
+@media (min-width: 801px) {
+  body.index_page.fit-viewport { height: 100dvh; min-height: 0; overflow-y: hidden; padding-top: 16px; padding-bottom: 16px; }
+  .index_page.fit-viewport .integrated-online iframe { min-height: 0; }
+  .index_page.fit-viewport .footer { display: none; }
 }
 @media (max-width: 800px) {
   body.index_page { display: flex; flex-direction: column; gap: 20px; align-items: stretch; padding: 18px 14px 36px; }

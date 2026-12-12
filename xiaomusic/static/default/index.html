@@ -10,7 +10,7 @@
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
     <link rel="stylesheet" href="./main.css?version=remote-only-3">
-    <link rel="stylesheet" href="./remote.css?version=voice-preference-3">
+    <link rel="stylesheet" href="./remote.css?version=viewport-fit-4">
     <link rel="icon" href="./favicon.ico">
 
 <style>
@@ -155,9 +155,11 @@
               }
             };
             const resize = () => {
+              const player = document.querySelector('.player');
+              const fitDesktop = window.innerWidth >= 801 && player && window.innerHeight >= Math.ceil(player.getBoundingClientRect().height + 32);
+              document.body.classList.toggle('fit-viewport', !!fitDesktop);
               const available = Math.max(0, window.innerHeight - Math.max(0, frame.getBoundingClientRect().top) - 16);
               doc.documentElement.style.setProperty('--frame-available-height', `${available}px`);
-              const fitDesktop = window.matchMedia('(min-width: 801px) and (min-height: 700px)').matches;
               if (doc.body) frame.style.height = (fitDesktop ? available : Math.max(720, doc.body.scrollHeight + 60)) + "px";
             };
             window.addEventListener("resize", resize);
@@ -171,6 +173,7 @@
               syncSelection(parentDevice, onlineDevice, false);
             }
             if (window.ResizeObserver && doc.body) new ResizeObserver(resize).observe(doc.body);
+            if (window.ResizeObserver && document.querySelector('.player')) new ResizeObserver(resize).observe(document.querySelector('.player'));
             if (doc.body) new MutationObserver(resize).observe(doc.body, { childList: true, subtree: true });
             resize();
           } catch (_) {
