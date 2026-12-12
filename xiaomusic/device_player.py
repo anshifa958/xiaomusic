@@ -929,6 +929,14 @@ class XiaoMusicDevice:
             return unmatched()
         # 修复结束
 
+        cache = getattr(self, "_online_audio_id_cache", None)
+        if cache is None:
+            cache = self._online_audio_id_cache = {}
+        cache_key = name.casefold()
+        entry = cache.get(cache_key)
+        if entry and entry[0] > time.monotonic():
+            return entry[1] if entry[1] is not None else unmatched()
+
         try:
             target_song, separator, target_artist = name.rpartition("-")
             if not separator:
@@ -993,6 +1001,14 @@ class XiaoMusicDevice:
 
             self.log.debug(f"_get_audio_id. name: {name} 最终使用的 songId:{audio_id}")
 
+            # Cache a successful catalogue match longer than a no-result lookup;
+            # synthetic IDs are generated per use and are never cached.
+            if len(cache) >= 2048 and cache_key not in cache:
+                cache.pop(next(iter(cache)))
+            cache[cache_key] = (
+                time.monotonic() + (21600 if matched else 60),
+                str(audio_id) if matched else None,
+            )
             if not matched:
                 return unmatched()
         except Exception as e:

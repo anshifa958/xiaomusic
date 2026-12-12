@@ -7,7 +7,7 @@ import secrets
 
 async def build_native_queue(songs, device, base_url):
     """Resolve display identities, while keeping audio URLs fresh until requested."""
-    limiter = asyncio.Semaphore(3)
+    limiter = asyncio.Semaphore(8)
 
     async def lookup(song):
         title = str(song.get("title") or "").strip()

@@ -531,13 +531,14 @@ class XiaoMusic:
         queue["transitioning"] = True
         try:
             start_index = queue["index"]
-            await platform_music_service.get_play_url(
-                queue["provider"], queue["songs"][start_index]["id"]
-            )
             base = f"{self.config.hostname}:{self.config.public_port}"
-            token, audio_ids, sentinel_id, music = await build_native_queue(
-                queue["songs"], device, base
+            _, native_queue = await asyncio.gather(
+                platform_music_service.get_play_url(
+                    queue["provider"], queue["songs"][start_index]["id"]
+                ),
+                build_native_queue(queue["songs"], device, base),
             )
+            token, audio_ids, sentinel_id, music = native_queue
             if self._platform_queues.get(did) is not queue:
                 raise RuntimeError("歌单已被替换")
             queue.update(
