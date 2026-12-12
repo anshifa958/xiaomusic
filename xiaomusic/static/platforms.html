@@ -11,14 +11,14 @@ body { margin:0; padding:4px 4px 32px; }
 h1 { font-size:26px; letter-spacing:-.03em; margin:0 0 8px; }
 h2 { font-size:17px; margin:0 0 12px; } h3 { font-size:15px; margin:24px 0 10px; }
 p { line-height:1.5; } .muted,small { color:#78808d; }
-.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
 .card { background:#fff; border:1px solid #edf0f2; border-radius:18px; padding:22px; box-shadow:0 10px 30px rgba(42,51,64,.045); }
-.grid .card { position:relative; overflow:hidden; } .grid .card:before { content:""; display:block; width:34px; height:4px; background:#24b86b; border-radius:6px; margin-bottom:16px; }
+.grid .card { position:relative; overflow:hidden; padding:18px; } .platform-heading { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; } .grid .card h2 { margin:0; } .platform-heading .status { font-size:12px; color:#68737c; background:#f1f4f4; border-radius:999px; padding:3px 8px; } .grid .card .status { margin:3px 0 8px; min-height:0; } .grid .card .status:empty { display:none; } .grid .card:before { content:""; display:block; width:34px; height:4px; background:#24b86b; border-radius:6px; margin-bottom:16px; }
 .grid .card[data-provider=netease]:before { background:#ef4d50; }
 button,input,select { font:inherit; border:1px solid #e4e8ed; background:#f7f8fa; color:#313743; padding:10px 14px; border-radius:10px; }
 button { cursor:pointer; font-weight:600; transition:background .2s,transform .2s; } button:hover { background:#eaf8ef; transform:translateY(-1px); }
 button:focus-visible,input:focus-visible,select:focus-visible { outline:3px solid #76dca3; outline-offset:2px; }
-.grid button:first-of-type { background:#242c37; border-color:#242c37; color:white; }
+.grid .card > button:first-of-type { background:#242c37; border-color:#242c37; color:white; }
 .grid button { font-size:13px; margin:3px 5px 0 0; } .status { min-height:20px; font-size:13px; color:#818995; }
 .qr { display:block; width:200px; height:200px; object-fit:contain; margin:16px auto; } .qr[hidden] { display:none; }
 .search { display:flex; gap:10px; margin:22px 0 12px; padding:8px; background:#fff; border:1px solid #e9edf0; border-radius:15px; box-shadow:0 8px 22px rgba(42,51,64,.04); }
@@ -26,51 +26,56 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 #device { margin-bottom:20px; } #results:not(:empty) { background:white; padding:8px 20px; border-radius:16px; margin-bottom:18px; }
 .song { display:flex; align-items:center; gap:14px; border-top:1px solid #f0f2f4; padding:12px 0; }
 .song img { width:54px; height:54px; object-fit:cover; border-radius:10px; background:#f0f2f4; } .song div { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; } .song strong { font-size:14px; } .song small { display:inline-block; margin-top:5px; font-size:12px; }
-.preference { display:block; margin:22px 0 -15px; color:#78808d; font-size:12px; font-weight:600; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden] { display:none; } .detail-header { display:flex; justify-content:space-between; align-items:flex-start; } .detail-header p { margin:0 0 14px; font-size:12px; }
+.preference { display:block; margin:12px 0 -15px; color:#78808d; font-size:12px; font-weight:600; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden], .playlist-list-view[hidden] { display:none; } .playlist-heading { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #edf0f2; margin-top:20px; padding-top:16px; } .playlist-heading h3 { margin:0; } .playlist-heading button, .detail-header button { font-size:12px; padding:7px 10px; } .playlist-list { margin-top:8px; } .playlist-list .song { gap:8px; } .playlist-list .song img { width:42px; height:42px; } .playlist-list .song button { padding:8px; } .detail-header { display:flex; justify-content:space-between; align-items:flex-start; } .detail-header p { margin:0 0 14px; font-size:12px; }
 .song button { white-space:nowrap; font-size:12px; color:#15965a; background:#edf9f2; border:0; }
 @media(max-width:560px) { .grid { grid-template-columns:1fr; } .card { padding:17px; } h1 { font-size:22px; } .search { gap:2px; } .search select { max-width:110px; padding:8px 4px; } .search button { padding:9px 15px; } }
 </style>
 </head>
 <body>
-<h1>发现音乐</h1>
-<p class="muted">连接音乐平台，搜索喜欢的歌曲，播放到你的小爱音箱。</p>
-<div class="grid">
-  <section class="card" data-provider="qq">
-    <h2>QQ 音乐</h2>
-    <p class="status" id="qq-status">正在检查登录状态…</p>
-    <button onclick="startQr('qq')">QQ 音乐扫码登录</button>
-    <button onclick="logout('qq')">退出登录</button>
-    <img class="qr" id="qq-qr" alt="QQ 音乐登录二维码" hidden>
-    <p class="status" id="qq-qr-status"></p>
-  </section>
-  <section class="card" data-provider="netease">
-    <h2>网易云音乐</h2>
-    <p class="status" id="netease-status">正在检查登录状态…</p>
-    <button onclick="startQr('netease')">网易云音乐扫码登录</button>
-    <button onclick="logout('netease')">退出登录</button>
-    <img class="qr" id="netease-qr" alt="网易云音乐登录二维码" hidden>
-    <p class="status" id="netease-qr-status"></p>
-  </section>
-</div>
-<label class="preference" for="provider">默认搜索平台（自动记住）</label>
+<label class="preference" for="provider">优先音乐平台(含语音点歌) <span id="preference-status" role="status"></span></label>
 <div class="search">
   <select id="provider"><option value="qq">QQ 音乐</option><option value="netease">网易云音乐</option></select>
   <input id="keyword" placeholder="输入歌曲名或歌手名" onkeydown="if(event.key==='Enter')searchSongs()">
   <button onclick="searchSongs()">搜索</button>
 </div>
-<label>播放到设备：</label> <select id="device"></select>
+<select id="device" hidden aria-label="当前播放设备"></select>
 <p id="search-status" class="muted" role="status"></p>
 <div id="results"></div>
-<section class="card">
-  <h2>我的在线歌单</h2>
-  <p class="muted">登录后自动读取 QQ 音乐和网易云歌单；也可以手动刷新。</p>
-  <button onclick="refreshPlaylists()">刷新歌单</button>
-  <div id="playlists"></div>
-</section>
-<section class="card playlist-detail" id="playlist-detail" hidden><div class="detail-header"><div><h2 id="playlist-title"></h2><p class="muted" id="playlist-count"></p></div><button onclick="closePlaylist()">关闭</button></div><div id="playlist-songs"></div></section>
+<div class="grid">
+  <section class="card" data-provider="qq">
+    <div class="platform-heading"><h2>QQ 音乐</h2><span class="status" id="qq-status">正在检查登录状态…</span></div>
+    <button onclick="startQr('qq')">QQ 音乐扫码登录</button>
+    <button onclick="logout('qq')">退出登录</button>
+    <img class="qr" id="qq-qr" alt="QQ 音乐登录二维码" hidden>
+    <p class="status" id="qq-qr-status"></p>
+    <div id="qq-list-view" class="playlist-list-view">
+      <div class="playlist-heading"><h3>我的歌单</h3><button type="button" onclick="refreshPlaylists()">刷新</button></div>
+      <div id="qq-playlists" class="playlist-list" aria-live="polite"></div>
+    </div>
+    <section id="qq-detail" class="playlist-detail" hidden>
+      <div class="detail-header"><div><h3 id="qq-playlist-title"></h3><p class="muted" id="qq-playlist-count"></p></div><button type="button" onclick="closePlaylist('qq')">返回歌单</button></div>
+      <div id="qq-playlist-songs"></div>
+    </section>
+  </section>
+  <section class="card" data-provider="netease">
+    <div class="platform-heading"><h2>网易云音乐</h2><span class="status" id="netease-status">正在检查登录状态…</span></div>
+    <button onclick="startQr('netease')">网易云音乐扫码登录</button>
+    <button onclick="logout('netease')">退出登录</button>
+    <img class="qr" id="netease-qr" alt="网易云音乐登录二维码" hidden>
+    <p class="status" id="netease-qr-status"></p>
+    <div id="netease-list-view" class="playlist-list-view">
+      <div class="playlist-heading"><h3>我的歌单</h3><button type="button" onclick="refreshPlaylists()">刷新</button></div>
+      <div id="netease-playlists" class="playlist-list" aria-live="polite"></div>
+    </div>
+    <section id="netease-detail" class="playlist-detail" hidden>
+      <div class="detail-header"><div><h3 id="netease-playlist-title"></h3><p class="muted" id="netease-playlist-count"></p></div><button type="button" onclick="closePlaylist('netease')">返回歌单</button></div>
+      <div id="netease-playlist-songs"></div>
+    </section>
+  </section>
+</div>
 <script>
 async function api(url, options={}) {
-  const response = await fetch(url, {headers:{"Content-Type":"application/json"}, ...options});
+  const response = await fetch(url, {headers:{"Content-Type":"application/json"}, cache:'no-store', ...options});
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || data.error || "请求失败");
   return data;
@@ -104,17 +109,42 @@ async function logout(provider) {
   try { await api('/api/platform/'+provider+'/logout',{method:'POST'}); await refreshStatus(provider); }
   catch(e) { alert(e.message); }
 }
-const preferredKey='xiaomusic_preferred_provider';
 const providerSelect=document.getElementById('provider');
-try { const saved=localStorage.getItem(preferredKey); if(['qq','netease'].includes(saved)) providerSelect.value=saved; } catch (_) {}
-providerSelect.addEventListener('change',()=>{ try { localStorage.setItem(preferredKey,providerSelect.value); } catch (_) {} });
+const preferenceStatus=document.getElementById('preference-status');
+const searchButton=document.querySelector('.search button');
+let savedProvider='qq';
+async function loadVoicePreference() {
+  providerSelect.disabled=true;searchButton.disabled=true;
+  try {
+    const data=await api('/api/voice-preference');
+    if(!['qq','netease'].includes(data.provider)) throw new Error('平台设置无效');
+    savedProvider=data.provider;providerSelect.value=savedProvider;
+  } catch(e) { preferenceStatus.textContent='读取设置失败：'+e.message; }
+  finally { providerSelect.disabled=false;searchButton.disabled=false; }
+}
+providerSelect.addEventListener('change',async()=>{
+  const selected=providerSelect.value;providerSelect.disabled=true;searchButton.disabled=true;preferenceStatus.textContent='保存中…';
+  try {
+    const data=await api('/api/voice-preference',{method:'PUT',body:JSON.stringify({provider:selected})});
+    savedProvider=data.provider;providerSelect.value=savedProvider;preferenceStatus.textContent='已保存';
+  } catch(e) { providerSelect.value=savedProvider;preferenceStatus.textContent='保存失败：'+e.message; }
+  finally { providerSelect.disabled=false;searchButton.disabled=false; }
+});
+loadVoicePreference();
 function providerName(provider) { return provider==='qq'?'QQ 音乐':'网易云音乐'; }
 async function searchSongs() {
-  const preferred=providerSelect.value, alternate=preferred==='qq'?'netease':'qq';
+  if(providerSelect.disabled) return;
   const keyword=document.getElementById('keyword').value.trim();
   const root=document.getElementById('results'), status=document.getElementById('search-status');
   if(!keyword) return;
   root.innerHTML=''; status.textContent='正在搜索…';
+  let preferred;
+  try {
+    const data=await api('/api/voice-preference');
+    if(!['qq','netease'].includes(data.provider)) throw new Error('平台设置无效');
+    preferred=data.provider;savedProvider=preferred;providerSelect.value=preferred;
+  } catch(e) { status.textContent='读取默认搜索平台失败：'+e.message;return; }
+  const alternate=preferred==='qq'?'netease':'qq';
   let data=null, used=preferred, errors=0;
   for (const provider of [preferred, alternate]) {
     try {
@@ -150,56 +180,52 @@ async function loadDevices() {
 }
 
 let playlistRefreshGeneration = 0;
+const playlistDetailGeneration={qq:0,netease:0};
 async function refreshPlaylists() {
-  const generation = ++playlistRefreshGeneration;
-  const root=document.getElementById('playlists');
-  root.textContent='正在同步歌单…';
-  root.innerHTML='';
-  let total=0;
-  for(const provider of ['qq','netease']) {
-    const heading=document.createElement('h3');heading.textContent=provider==='qq'?'QQ 音乐':'网易云音乐';root.appendChild(heading);
+  const generation=++playlistRefreshGeneration;
+  await Promise.all(['qq','netease'].map(async provider=>{
+    const root=document.getElementById(provider+'-playlists');root.textContent='正在同步歌单…';
     try {
       const result=await api('/api/platform/'+provider+'/playlists');
-      if (generation !== playlistRefreshGeneration) return;
-      for(const playlist of result.data||[]) {
-        total++;
+      if(generation!==playlistRefreshGeneration)return;
+      root.innerHTML='';const playlists=result.data||[];
+      if(!playlists.length){root.textContent='暂无歌单，请先登录。';return;}
+      for(const playlist of playlists){
         const row=document.createElement('div');row.className='song';
         if(playlist.cover){const img=document.createElement('img');img.src=playlist.cover;img.alt='';row.appendChild(img);}
-        const info=document.createElement('div');
-        const title=document.createElement('strong');title.textContent=playlist.name;
-        const count=document.createElement('small');count.textContent=(playlist.count||'')+' 首 · '+(provider==='qq'?'QQ 音乐':'网易云音乐');
-        info.append(title,document.createElement('br'),count);row.appendChild(info);
-        const view=document.createElement('button');view.textContent='查看歌曲';view.onclick=()=>openPlaylist(provider,playlist);row.appendChild(view);
-        const play=document.createElement('button');play.textContent='播放歌单';play.onclick=()=>playPlaylist(provider,playlist);row.appendChild(play);row.ondblclick=(e)=>{if(!e.target.closest('button'))openPlaylist(provider,playlist);};root.appendChild(row);
+        const info=document.createElement('div'),title=document.createElement('strong'),count=document.createElement('small');
+        title.textContent=playlist.name;count.textContent=(playlist.count||0)+' 首';info.append(title,document.createElement('br'),count);row.appendChild(info);
+        const view=document.createElement('button');view.textContent='查看';view.onclick=()=>openPlaylist(provider,playlist);row.appendChild(view);
+        const play=document.createElement('button');play.textContent='播放';play.onclick=async()=>{play.disabled=true;try{await playPlaylist(provider,playlist);}finally{play.disabled=false;}};row.appendChild(play);
+        row.ondblclick=(e)=>{if(!e.target.closest('button'))openPlaylist(provider,playlist);};root.appendChild(row);
       }
-    } catch(e) {
-      if (generation !== playlistRefreshGeneration) return;
-      const error=document.createElement('p');error.className='muted';error.textContent='同步失败：'+e.message;root.appendChild(error);
-    }
-  }
-  if(generation === playlistRefreshGeneration && !total){const empty=document.createElement('p');empty.textContent='暂无歌单，请先完成平台扫码登录。';root.appendChild(empty);}
+    } catch(e) {if(generation===playlistRefreshGeneration)root.textContent='同步失败：'+e.message;}
+  }));
 }
-let playlistDetailGeneration=0;
-function closePlaylist(){ playlistDetailGeneration++; document.getElementById('playlist-detail').hidden=true; }
+function closePlaylist(provider){
+  playlistDetailGeneration[provider]++;
+  document.getElementById(provider+'-detail').hidden=true;
+  document.getElementById(provider+'-list-view').hidden=false;
+}
 async function openPlaylist(provider,playlist){
-  const generation=++playlistDetailGeneration;
-  const panel=document.getElementById('playlist-detail'), root=document.getElementById('playlist-songs');
-  panel.hidden=false; document.getElementById('playlist-title').textContent=playlist.name;
-  document.getElementById('playlist-count').textContent=providerName(provider)+' · 正在加载歌曲…';root.textContent='';
-  panel.scrollIntoView({behavior:'smooth',block:'start'});
+  const generation=++playlistDetailGeneration[provider];
+  const panel=document.getElementById(provider+'-detail'),root=document.getElementById(provider+'-playlist-songs');
+  document.getElementById(provider+'-list-view').hidden=true;panel.hidden=false;
+  document.getElementById(provider+'-playlist-title').textContent=playlist.name;
+  document.getElementById(provider+'-playlist-count').textContent='正在加载歌曲…';root.textContent='';
   try {
     const result=await api('/api/platform/'+provider+'/playlist/'+encodeURIComponent(playlist.id));
-    if(generation!==playlistDetailGeneration)return;
-    const songs=result.data||[];document.getElementById('playlist-count').textContent=providerName(provider)+' · '+songs.length+' 首歌曲';
+    if(generation!==playlistDetailGeneration[provider])return;
+    const songs=result.data||[];document.getElementById(provider+'-playlist-count').textContent=songs.length+' 首歌曲';
     if(!songs.length){root.textContent='歌单暂无歌曲';return;}
     for(const song of songs){
       const row=document.createElement('div');row.className='song';
       if(song.cover){const img=document.createElement('img');img.src=song.cover;img.alt='';row.appendChild(img);}
-      const info=document.createElement('div'), title=document.createElement('strong'), artist=document.createElement('small');
+      const info=document.createElement('div'),title=document.createElement('strong'),artist=document.createElement('small');
       title.textContent=song.title||'未知歌曲';artist.textContent=song.artist||'未知歌手';info.append(title,document.createElement('br'),artist);row.appendChild(info);
       const play=document.createElement('button');play.textContent='播放';play.onclick=async()=>{play.disabled=true;try{await playPlaylist(provider,playlist,song.id);}finally{play.disabled=false;}};row.ondblclick=(e)=>{if(!e.target.closest('button'))playPlaylist(provider,playlist,song.id);};row.appendChild(play);root.appendChild(row);
     }
-  } catch(e){if(generation===playlistDetailGeneration)root.textContent='加载歌单失败：'+e.message;}
+  } catch(e){if(generation===playlistDetailGeneration[provider])root.textContent='加载歌单失败：'+e.message;}
 }
 async function playPlaylist(provider,playlist,songId='') {
   const did=document.getElementById('device').value;

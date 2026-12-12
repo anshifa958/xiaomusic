@@ -10,7 +10,7 @@
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
     <link rel="stylesheet" href="./main.css?version=remote-only-3">
-    <link rel="stylesheet" href="./remote.css?version=1">
+    <link rel="stylesheet" href="./remote.css?version=voice-preference-3">
     <link rel="icon" href="./favicon.ico">
 
 <style>
@@ -25,20 +25,18 @@
 
 <body class="index_page">
     <div class="player" role="main" aria-label="音乐播放器">
-        <h1>小爱音箱播放器
-            <a href="https://xdocs.hanxi.cc/issues/changelog.html" target="_blank" class="version-link"><span id="version">0.4.0</span><span id="versionnew" class="new-badge"></span></a>
-        </h1>
+        <h1>小爱音箱播放器</h1>
 
-        <label for="did" class="label-with-toggle">选择播放设备:
+        <div class="label-with-toggle"><label for="did">选择播放设备:</label>
             <div class="toggle-switch-container">
-                <label class="toggle-label">语音口令</label>
-                <div id="pullAskToggle" class="toggle-switch" role="switch" aria-checked="false" aria-label="语音口令开关" onclick="togglePullAsk()" tabindex="0">
+                <span class="toggle-label">语音口令</span>
+                <button type="button" id="pullAskToggle" class="toggle-switch" role="switch" aria-checked="false" aria-label="语音口令开关" onclick="togglePullAsk()" disabled>
                     <div class="toggle-slider"></div>
-                </div>
+                </button>
             </div>
-        </label>
-        <select id="did" class="device-selector" aria-label="选择播放设备">
-            <option value="default">默认设备</option>
+        </div>
+        <select id="did" class="device-selector" aria-label="选择播放设备" disabled>
+            <option value="">正在加载设备…</option>
         </select>
         <select id="music_list" class="playlist-selector" aria-label="选择播放列表">
         </select>
@@ -164,10 +162,12 @@
               onlineDevice.addEventListener("change", () => syncSelection(onlineDevice, parentDevice, true));
               new MutationObserver(() => syncSelection(parentDevice, onlineDevice, false))
                 .observe(onlineDevice, { childList: true });
+              new MutationObserver(() => syncSelection(parentDevice, onlineDevice, false))
+                .observe(parentDevice, { childList: true });
               syncSelection(parentDevice, onlineDevice, false);
             }
             if (window.ResizeObserver && doc.body) new ResizeObserver(resize).observe(doc.body);
-            new MutationObserver(resize).observe(doc.body, { childList: true, subtree: true });
+            if (doc.body) new MutationObserver(resize).observe(doc.body, { childList: true, subtree: true });
             resize();
           } catch (_) {
             frame.style.height = "1200px";
@@ -258,7 +258,7 @@
     <!-- 屏幕阅读器状态通知区域 -->
     <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="./md.js?version=online-controls-2">
+    <script src="./md.js?version=voice-preference-3">
     </script>
     <script>
 
@@ -302,6 +302,7 @@
         let seeking = false;
         function previewSeek(value) {
             seeking = true;
+            updateProgressFill(value);
             if (duration > 0) document.getElementById('current-time').textContent = formatTime(duration * Number(value) / 100);
         }
         async function seekTo(value) {

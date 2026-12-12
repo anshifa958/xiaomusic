@@ -690,15 +690,14 @@ let no_warning = localStorage.getItem("no-warning");
 var did = localStorage.getItem("cur_did") || "";
 
 // 拉取现有配置
-$.get("/getsetting", function (data, status) {
-  console.log(data, status);
-  localStorage.setItem("mi_did", data.mi_did);
+function initializePlayer(data) {
+  updatePullAskUI(Boolean(data.enable_pull_ask));
+  $("#pullAskToggle").prop("disabled", false);
+  const configuredDids = String(data.mi_did || "").split(",").filter(Boolean);
+  localStorage.setItem("mi_did", configuredDids.join(","));
 
   did = localStorage.getItem("cur_did") || "";
-  var dids = [];
-  if (data.mi_did != null) {
-    dids = data.mi_did.split(",");
-  }
+  var dids = configuredDids;
   console.log("cur_did", did);
   console.log("dids", dids);
 
@@ -722,12 +721,12 @@ $.get("/getsetting", function (data, status) {
   refresh_music_list();
 
   $("#did").empty();
-  var dids = data.mi_did.split(",");
+  dids = configuredDids;
 
   // 收集所有设备选项
   var deviceOptions = [];
   $.each(dids, function (index, value) {
-    var cur_device = Object.values(data.devices).find(
+    var cur_device = Object.values(data.devices || {}).find(
       (device) => device.did === value,
     );
 
@@ -758,8 +757,10 @@ $.get("/getsetting", function (data, status) {
     `设备列表已加载，共 ${deviceOptions.length} 个设备`,
   );
 
+  $("#did").prop("disabled", deviceOptions.length === 0);
+  if (!deviceOptions.length) $("#did").html('<option value="">没有可用音箱，请检查设置</option>');
   console.log("cur_did", did);
-  $("#did").change(function () {
+  $("#did").off("change").change(function () {
     did = $(this).val();
     localStorage.setItem("cur_did", did);
     window.did = did;
@@ -807,40 +808,16 @@ $.get("/getsetting", function (data, status) {
 
   }
 
-  // 初始化对话记录开关状态
-  updatePullAskUI(data.enable_pull_ask);
-});
-
-function compareVersion(version1, version2) {
-  const v1 = version1.split(".").map(Number);
-  const v2 = version2.split(".").map(Number);
-  const len = Math.max(v1.length, v2.length);
-
-  for (let i = 0; i < len; i++) {
-    const num1 = v1[i] || 0;
-    const num2 = v2[i] || 0;
-    if (num1 > num2) return 1;
-    if (num1 < num2) return -1;
-  }
-  return 0;
 }
 
-// 拉取版本
-$.get("/getversion", function (data, status) {
-  console.log(data, status, data["version"]);
-  $("#version").text(`${data.version}`);
-
-  $.get("/latestversion", function (ret, status) {
-    console.log(ret, status);
-    if (ret.ret == "OK") {
-      const result = compareVersion(ret.version, data.version);
-      if (result > 0) {
-        console.log(`${ret.version} is greater than ${data.version}`);
-        $("#versionnew").text("new").css("display", "inline-block");
-      }
-    }
+function loadPlayerSettings(attempt = 0) {
+  $.get("/getsetting").done(initializePlayer).fail(() => {
+    $("#did").html('<option value="">设备加载失败，正在重试…</option>');
+    if (attempt < 4) setTimeout(() => loadPlayerSettings(attempt + 1), 2000);
+    else $("#did").html('<option value="">设备加载失败，请刷新页面</option>');
   });
-});
+}
+loadPlayerSettings();
 
 function _refresh_music_list(callback) {
   $("#music_list").empty();
@@ -982,6 +959,10 @@ function _refresh_music_list(callback) {
 function refresh_music_list() {
   // 刷新列表时清空并临时禁用搜索框
   const searchInput = document.getElementById("search");
+  if (!searchInput) {
+    if (did && did !== "web_device") connectWebSocket(did);
+    return;
+  }
   const oriPlaceHolder = searchInput.placeholder;
   const oriValue = searchInput.value;
   const inputEvent = new Event("input", { bubbles: true });
@@ -1213,6 +1194,7 @@ function handleSearch() {
   const searchInput = document.getElementById("search");
   const resultsContainer = document.getElementById("music-name");
   const musicFilenameInput = document.getElementById("music-filename");
+  if (!searchInput || !resultsContainer || !musicFilenameInput) return;
 
   searchInput.addEventListener(
     "input",
@@ -1527,11 +1509,23 @@ function startWebSocket(did, token) {
   }
 }
 
+function updateProgressFill(value) {
+  const progress = document.getElementById("progress");
+  if (!progress) return;
+  const percent = Math.max(0, Math.min(100, Number(value) || 0));
+  progress.style.setProperty("--progress", `${percent}%`);
+}
+
+function setProgress(value) {
+  $("#progress").val(value);
+  updateProgressFill(value);
+}
+
 // 每秒更新播放进度
 function updateProgressUI() {
   if (typeof seeking !== "undefined" && seeking) return;
   const progressPercent = duration > 0 ? (offset / duration) * 100 : 0;
-  $("#progress").val(progressPercent);
+  setProgress(progressPercent);
   $("#current-time").text(formatTime(offset));
 
   // 更新进度条 ARIA 属性
@@ -1548,28 +1542,24 @@ setInterval(() => {
 }, 1000);
 
 function togglePullAsk() {
-  console.log("切换对话记录状态");
-  $.get("/getsetting", function (data, status) {
-    const currentState = data.enable_pull_ask;
-    const newState = !currentState;
-
+  const toggle = $("#pullAskToggle");
+  if (toggle.prop("disabled")) return;
+  toggle.prop("disabled", true);
+  $.get("/getsetting").done((data) => {
+    const newState = !data.enable_pull_ask;
     $.ajax({
       type: "POST",
       url: "/api/system/modifiysetting",
       contentType: "application/json; charset=utf-8",
-      data: JSON.stringify({
-        enable_pull_ask: newState,
-      }),
-      success: (response) => {
-        console.log("对话记录状态切换成功", response);
-        updatePullAskUI(newState);
-        alert(newState ? "对话记录已开启" : "对话记录已关闭");
-      },
-      error: (error) => {
-        console.error("对话记录状态切换失败", error);
-        alert("切换失败，请重试");
-      },
-    });
+      data: JSON.stringify({ enable_pull_ask: newState }),
+    }).done(() => {
+      updatePullAskUI(newState);
+      announceToScreenReader(newState ? "语音口令已开启" : "语音口令已关闭");
+    }).fail(() => alert("切换失败，请重试"))
+      .always(() => toggle.prop("disabled", false));
+  }).fail(() => {
+    toggle.prop("disabled", false);
+    alert("读取语音口令状态失败，请重试");
   });
 }
 
@@ -1751,12 +1741,12 @@ function initWebPlayer() {
       // 流媒体：只显示当前播放时间，不显示进度条
       $("#current-time").text(formatTime(currentTime));
       $("#duration").text("直播流");
-      $("#progress").val(0); // 进度条设为 0
+      setProgress(0); // 进度条设为 0
       console.log("Stream playing, current time:", currentTime);
     } else if (duration > 0) {
       // 普通音频：显示进度条和时长
       const progressPercent = (currentTime / duration) * 100;
-      $("#progress").val(progressPercent);
+      setProgress(progressPercent);
       $("#current-time").text(formatTime(currentTime));
       $("#duration").text(formatTime(duration));
 
@@ -1776,18 +1766,18 @@ function initWebPlayer() {
     if (isStream) {
       // 流媒体：显示特殊标识
       $("#duration").text("直播流");
-      $("#progress").val(0);
+      setProgress(0);
       $("#current-time").text("0:00");
       console.log("Stream detected");
     } else if (duration > 0) {
       // 普通音频文件
       $("#duration").text(formatTime(duration));
-      $("#progress").val(0);
+      setProgress(0);
       $("#current-time").text("0:00");
     } else {
       // 无效的 duration
       $("#duration").text("0:00");
-      $("#progress").val(0);
+      setProgress(0);
       $("#current-time").text("0:00");
     }
   });

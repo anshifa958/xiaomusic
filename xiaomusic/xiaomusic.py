@@ -35,6 +35,7 @@ from xiaomusic.plugin import PluginManager
 from xiaomusic.utils.network_utils import download_plugin_audio, downloadfile
 from xiaomusic.utils.system_utils import deepcopy_data_no_sensitive_info
 from xiaomusic.utils.text_utils import chinese_to_number
+from xiaomusic.voice_preference import get_voice_provider
 
 
 class XiaoMusic:
@@ -1177,8 +1178,7 @@ class XiaoMusic:
             raise ValueError("不支持的播放控制命令")
         return {"success": True, **self.platform_playback_status(did)}
 
-    @staticmethod
-    def _voice_provider_and_keyword(value):
+    def _voice_provider_and_keyword(self, value):
         keyword = str(value or "").strip()
         for prefix, provider in (
             ("网易云音乐", "netease"),
@@ -1188,7 +1188,9 @@ class XiaoMusic:
         ):
             if keyword.startswith(prefix):
                 return (provider,), keyword[len(prefix) :].strip()
-        return ("qq", "netease"), keyword
+        preferred = get_voice_provider(self.config.conf_path)
+        alternate = "netease" if preferred == "qq" else "qq"
+        return (preferred, alternate), keyword
 
     async def platform_voice_playlist_play(self, did="", arg1="", **kwargs):
         providers, keyword = self._voice_provider_and_keyword(arg1)
@@ -1246,7 +1248,7 @@ class XiaoMusic:
             did, f"没有找到歌手《{keyword}》的可播放歌曲。"
         )
 
-    # 自然语音点歌：QQ 音乐优先，失败时回退网易云音乐
+    # 自然语音点歌：按用户设置的平台顺序搜索。
     async def platform_voice_play(self, did="", arg1="", **kwargs):
         providers, keyword = self._voice_provider_and_keyword(arg1)
         self.cancel_platform_queue(did)

@@ -5,8 +5,9 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
-from xiaomusic.api.dependencies import verification, xiaomusic
+from xiaomusic.api.dependencies import config, verification, xiaomusic
 from xiaomusic.platform_music import platform_music_service
+from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
 
 router = APIRouter(dependencies=[Depends(verification)])
 
@@ -19,6 +20,20 @@ def _raise_api_error(exc):
 async def platform_page():
     page = Path(__file__).resolve().parents[2] / "static" / "platforms.html"
     return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/api/voice-preference")
+async def voice_preference():
+    return {"provider": get_voice_provider(config.conf_path)}
+
+
+@router.put("/api/voice-preference")
+async def update_voice_preference(data: dict):
+    try:
+        set_voice_provider(config.conf_path, data.get("provider"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"provider": get_voice_provider(config.conf_path)}
 
 
 @router.get("/api/platform/{provider}/status")

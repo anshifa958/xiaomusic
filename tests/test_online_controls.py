@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from xiaomusic.native_queue import build_native_queue
+from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
 
 
 def extract_class(path, name, methods, namespace):
@@ -64,6 +65,7 @@ methods = {
     "play_next",
     "play_prev",
     "platform_daily_play",
+    "platform_voice_play",
     "platform_voice_artist_play",
     "_voice_provider_and_keyword",
 }
@@ -88,6 +90,7 @@ ns = {
     "build_native_queue": build_native_queue,
     "json": json,
     "os": os,
+    "get_voice_provider": get_voice_provider,
 }
 Player = extract_class("xiaomusic/xiaomusic.py", "XiaoMusic", methods, ns)
 Parser = extract_class(
@@ -164,6 +167,18 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.p._platform_queues["d"]["mode"], "random")
         self.p.cancel_platform_queue("d")
         self.assertEqual(self.p._platform_saved_mode("d"), "random")
+
+    async def test_voice_search_uses_saved_preference_and_falls_back(self):
+        set_voice_provider(self.mode_dir.name, "netease")
+        service.search = AsyncMock(
+            side_effect=[{"data": []}, {"data": [self.songs[0]]}]
+        )
+        self.p.platform_play_songs = AsyncMock(return_value={"success": True})
+        result = await self.p.platform_voice_play("d", "hello")
+        self.assertEqual(
+            [c.args[0] for c in service.search.await_args_list], ["netease", "qq"]
+        )
+        self.assertEqual(result["provider"], "qq")
 
     async def test_selected_song_starts_full_native_playlist(self):
         del self.p._platform_start_native_queue
@@ -427,9 +442,22 @@ class VoiceParserTests(unittest.TestCase):
         self.assertEqual(
             Parser.extract_platform_voice_play_keyword("播放歌曲晴天"), "晴天"
         )
-        self.assertEqual(
-            Player._voice_provider_and_keyword("网易云晴天"), (("netease",), "晴天")
-        )
+        player = Player()
+        with tempfile.TemporaryDirectory() as conf:
+            player.config = SimpleNamespace(conf_path=conf)
+            self.assertEqual(
+                player._voice_provider_and_keyword("网易云晴天"), (("netease",), "晴天")
+            )
+            self.assertEqual(
+                player._voice_provider_and_keyword("晴天"), (("qq", "netease"), "晴天")
+            )
+            set_voice_provider(conf, "netease")
+            self.assertEqual(
+                player._voice_provider_and_keyword("晴天"), (("netease", "qq"), "晴天")
+            )
+            self.assertEqual(
+                player._voice_provider_and_keyword("QQ音乐晴天"), (("qq",), "晴天")
+            )
 
 
 class DailyRecommendationTests(unittest.IsolatedAsyncioTestCase):
