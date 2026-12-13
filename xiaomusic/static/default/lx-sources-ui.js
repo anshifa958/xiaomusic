@@ -29,6 +29,8 @@ async function loadLXSources() {
     const last = document.getElementById('lx-checked');
     const checked = state.checked_at ? new Date(state.checked_at) : null;
     last.textContent = checked && !Number.isNaN(checked.valueOf()) ? `本机上次检查：${checked.toLocaleString('zh-CN')}` : '本机检查记录尚未生成';
+    const next = state.next_update_at ? new Date(state.next_update_at) : null;
+    document.getElementById('lx-next').textContent = next && !Number.isNaN(next.valueOf()) ? `下次自动检查：${next.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}（北京时间）` : '自动更新已关闭';
     lxMessage(state.last_error || '');
     const list = document.getElementById('lx-source-list');
     list.replaceChildren();

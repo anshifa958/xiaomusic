@@ -1,9 +1,10 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
-from xiaomusic.lx_sources import LXSources
+from xiaomusic.lx_sources import LXSources, next_update_time
 from xiaomusic.platform_music import PlatformMusicService
 
 SCRIPT = """
@@ -16,6 +17,17 @@ lx.send(lx.EVENT_NAMES.inited, { status: true, sources: { wy: { qualitys: ['128k
 
 
 class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
+    def test_next_update_is_two_am_beijing_time(self):
+        tz = timezone(timedelta(hours=8))
+        self.assertEqual(
+            next_update_time(datetime(2026, 12, 13, 1, 30, tzinfo=tz)),
+            datetime(2026, 12, 13, 2, 0, tzinfo=tz),
+        )
+        self.assertEqual(
+            next_update_time(datetime(2026, 12, 13, 2, 0, tzinfo=tz)),
+            datetime(2026, 12, 14, 2, 0, tzinfo=tz),
+        )
+
     async def test_refresh_filters_health_and_preserves_old_file_on_failure(self):
         class Content:
             async def iter_chunked(self, size):

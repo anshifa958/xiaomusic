@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -18,6 +18,13 @@ LOG = logging.getLogger(__name__)
 UPSTREAM = "https://raw.githubusercontent.com/pdone/lx-music-source/"
 WORKER = Path(__file__).with_name("lx_source_worker.cjs").resolve()
 MAX_SCRIPT = 2 * 1024 * 1024
+LOCAL_TZ = timezone(timedelta(hours=8))
+
+
+def next_update_time(now=None):
+    now = (now or datetime.now(LOCAL_TZ)).astimezone(LOCAL_TZ)
+    target = now.replace(hour=2, minute=0, second=0, microsecond=0)
+    return target if target > now else target + timedelta(days=1)
 
 
 @lru_cache(maxsize=1)
@@ -108,6 +115,9 @@ class LXSources:
             "refreshing": self.refreshing,
             "last_error": self.last_error,
             "checked_at": report.get("checked_at"),
+            "next_update_at": next_update_time().isoformat()
+            if settings["auto_update"]
+            else None,
             "upstream_updated_at": report.get("updated_at"),
             "sources": [
                 {
@@ -290,7 +300,9 @@ class LXSources:
                     await self.refresh()
             except Exception as exc:
                 LOG.warning("LX source refresh failed: %s", type(exc).__name__)
-            await asyncio.sleep(24 * 60 * 60)
+            await asyncio.sleep(
+                max(0, (next_update_time() - datetime.now(LOCAL_TZ)).total_seconds())
+            )
 
     async def validate_audio(self, url):
         timeout = aiohttp.ClientTimeout(total=8)
