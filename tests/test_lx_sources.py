@@ -87,8 +87,30 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 "throw Error('broken')", encoding="utf-8"
             )
             (service.path / "working.js").write_text(SCRIPT, encoding="utf-8")
+            service.validate_audio = AsyncMock(return_value=True)
             result = await service.resolve("netease", {"id": "123"})
             self.assertEqual(result, "https://audio.example/test.mp3")
+
+    async def test_unreachable_audio_url_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["first", "second"]))
+            (service.path / "first.js").write_text("first")
+            (service.path / "second.js").write_text("second")
+
+            async def worker(payload):
+                return {"url": "https://audio.example/" + payload["script"]}
+
+            async def valid(url):
+                return url.endswith("second")
+
+            service._worker = worker
+            service.validate_audio = valid
+            self.assertEqual(
+                await service.resolve("qq", {"id": "1"}),
+                "https://audio.example/second",
+            )
 
     async def test_official_failure_falls_back_to_lx(self):
         service = PlatformMusicService()

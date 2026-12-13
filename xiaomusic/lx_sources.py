@@ -167,6 +167,24 @@ class LXSources:
                 LOG.warning("LX source refresh failed: %s", type(exc).__name__)
             await asyncio.sleep(24 * 60 * 60)
 
+    async def validate_audio(self, url):
+        timeout = aiohttp.ClientTimeout(total=8)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, headers={"Range": "bytes=0-255"}) as response:
+                if response.status not in (200, 206):
+                    return False
+                kind = response.headers.get("Content-Type", "").lower()
+                if kind.startswith("audio/") or kind.startswith(
+                    ("application/octet-stream", "application/ogg")
+                ):
+                    return True
+                data = await response.content.read(16)
+                return (
+                    data.startswith((b"ID3", b"fLaC", b"OggS"))
+                    or (len(data) >= 8 and data[4:8] == b"ftyp")
+                    or (len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
+                )
+
     async def resolve(self, provider, song):
         try:
             names = json.loads((self.path / "active.json").read_text(encoding="utf-8"))
@@ -180,11 +198,14 @@ class LXSources:
                 return None
             try:
                 script = (self.path / (name + ".js")).read_text(encoding="utf-8")
-                return (
+                url = (
                     await self._worker(
                         {"script": script, "provider": provider, "song": song}
                     )
                 ).get("url")
+                if url and await self.validate_audio(url):
+                    return url
+                return None
             except Exception as exc:
                 LOG.info("LX source %s failed: %s", name, type(exc).__name__)
                 return None
