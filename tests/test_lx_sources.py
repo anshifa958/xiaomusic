@@ -1,3 +1,4 @@
+import asyncio
 import json
 import tempfile
 import unittest
@@ -70,8 +71,17 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             service.path.mkdir()
             (service.path / "old.js").write_text("old valid version", encoding="utf-8")
             service._worker = AsyncMock(return_value={"ok": True})
-            with patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session):
+            with (
+                patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session),
+                patch.object(
+                    service, "start_test_all", return_value=True
+                ) as start_test,
+            ):
                 await service.refresh()
+                start_test.assert_called_once()
+                start_test.reset_mock()
+                await service.refresh()
+                start_test.assert_called_once()
             self.assertEqual(
                 json.loads((service.path / "active.json").read_text()), ["new", "old"]
             )
@@ -167,6 +177,35 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                     "test"
                 ]["stale"]
             )
+
+    async def test_refresh_during_test_queues_another_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["one"]))
+            (service.path / "one.js").write_text("script")
+            started, release = asyncio.Event(), asyncio.Event()
+
+            async def worker(payload, timeout=22):
+                if payload.get("inspect"):
+                    started.set()
+                    await release.wait()
+                    return {"sources": []}
+                raise AssertionError("no supported platforms")
+
+            service._worker = AsyncMock(side_effect=worker)
+            service._refresh = AsyncMock(return_value=True)
+            self.assertTrue(service.start_test_all())
+            previous = service._test_task
+            await started.wait()
+            await service.refresh()
+            self.assertTrue(service._pending_retest)
+            release.set()
+            await previous
+            await asyncio.sleep(0)
+            self.assertIsNot(service._test_task, previous)
+            await service._test_task
+            self.assertEqual(service._worker.await_count, 2)
 
     async def test_worker_initializes_and_resolves(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -47,6 +47,7 @@ class LXSources:
         self._manual_task = None
         self._last_results = {}
         self._test_task = None
+        self._pending_retest = False
         self._testing_names = {}
 
     def settings(self):
@@ -289,8 +290,14 @@ class LXSources:
 
         try:
             await asyncio.gather(*(test_one(n) for n in names))
+        except asyncio.CancelledError:
+            self._pending_retest = False
+            raise
         finally:
             self._testing_names.clear()
+            if self._pending_retest:
+                self._pending_retest = False
+                asyncio.get_running_loop().call_soon(self.start_test_all)
 
     def start_refresh(self):
         if self.refreshing or (self._manual_task and not self._manual_task.done()):
@@ -359,6 +366,8 @@ class LXSources:
         self.last_error = None
         try:
             await self._refresh()
+            if not self.start_test_all():
+                self._pending_retest = True
         except Exception as exc:
             self.last_error = "更新失败，请稍后重试"
             LOG.warning("LX source refresh failed: %s", type(exc).__name__)
@@ -408,6 +417,7 @@ class LXSources:
                                 raise ValueError("invalid script size")
                             script = data.decode("utf-8-sig")
                             path = self.path / (name + ".js")
+                            changed = False
                             if (
                                 not path.exists()
                                 or path.read_text(encoding="utf-8") != script
@@ -418,7 +428,8 @@ class LXSources:
                                 tmp = path.with_suffix(".tmp")
                                 tmp.write_text(script, encoding="utf-8")
                                 os.replace(tmp, path)
-                            return name
+                                changed = True
+                            return name, changed
                         except Exception as exc:
                             LOG.warning(
                                 "LX source %s update failed: %s",
@@ -426,12 +437,12 @@ class LXSources:
                                 type(exc).__name__,
                             )
                             return (
-                                name if (self.path / (name + ".js")).exists() else None
+                                name if (self.path / (name + ".js")).exists() else None,
+                                False,
                             )
 
-                updated = [
-                    n for n in await asyncio.gather(*(update(n) for n in names)) if n
-                ]
+                results = await asyncio.gather(*(update(n) for n in names))
+                updated = [name for name, _ in results if name]
                 if not updated:
                     raise ValueError("no valid sources; retained previous selection")
                 updated.sort(key=lambda n: (n != "qingliang", n))
@@ -453,6 +464,7 @@ class LXSources:
                     len(updated),
                     state.get("updated_at"),
                 )
+                return any(changed for _, changed in results)
 
     async def run_daily(self):
         while True:

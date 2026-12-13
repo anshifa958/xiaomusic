@@ -51,7 +51,7 @@ async function loadLXSources() {
       const name = document.createElement('strong');
       name.textContent = source.name;
       const sub = document.createElement('small');
-      sub.textContent = (source.loaded ? '脚本已加载' : '未加载脚本') + (source.last_result ? ` · 最近取链${source.last_result}` : ' · 尚无取链记录');
+      sub.textContent = (source.loaded ? '已加入播放候选' : '当前未加入播放候选') + (source.last_result ? ` · 播放取链：${source.last_result}` : ' · 播放取链：暂无记录');
       const test = document.createElement('small');
       if (source.testing) {
         test.textContent = `实测：${source.testing}`;
@@ -62,9 +62,9 @@ async function loadLXSources() {
         const results = Object.values(source.test.platforms).filter(value => value !== '不支持');
         test.className = results.length && results.every(value => value === '成功') ? 'lx-test-ok' : results.includes('成功') ? '' : 'lx-test-failed';
         const time = source.test.checked_at ? new Date(source.test.checked_at) : null;
-        test.textContent = `实测：${parts.join(' · ')}${time && !Number.isNaN(time.valueOf()) ? ' · ' + time.toLocaleString('zh-CN') : ''}`;
+        test.textContent = `${source.loaded ? '实测' : '历史实测'}：${parts.join(' · ')}${time && !Number.isNaN(time.valueOf()) ? ' · ' + time.toLocaleString('zh-CN') : ''}`;
       } else {
-        test.textContent = source.loaded ? '尚未实测' : '未加载，无法测试';
+        test.textContent = source.loaded ? '尚未实测' : '不在候选中，暂不测试';
       }
       detail.append(name, sub, test);
       const badge = document.createElement('span');
