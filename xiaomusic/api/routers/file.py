@@ -27,6 +27,7 @@ from xiaomusic.api.dependencies import (
     verification,
     xiaomusic,
 )
+from xiaomusic.audio_playback import fill_missing_duration, inspect_audio
 from xiaomusic.music_library import get_proxy_token
 from xiaomusic.platform_music import platform_music_service
 from xiaomusic.utils.file_utils import (
@@ -57,6 +58,13 @@ async def online_stream(token: str, index: int):
         url = await platform_music_service.get_play_url(
             queue["provider"], queue["songs"][index]["id"], queue["songs"][index]
         )
+        transcode, duration = await inspect_audio(url)
+        song = queue["songs"][index]
+        fill_missing_duration(song, queue["provider"], duration)
+        if queue.get("current") is song and not queue.get("duration") and duration:
+            queue["duration"] = duration
+        if transcode:
+            return await _transcode_mp3(url)
         url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
         return RedirectResponse(
             url, status_code=302, headers={"Cache-Control": "no-store"}
@@ -492,6 +500,18 @@ async def _transcode_mp3(url):
     )
 
 
+@router.get("/proxy-mp3/{token}")
+async def proxy_transcoded_mp3(token: str):
+    cached = get_proxy_token(token)
+    if cached is None:
+        raise HTTPException(status_code=404, detail="token 已过期或不存在")
+    url, is_radio = cached
+    if is_radio:
+        raise HTTPException(status_code=400, detail="电台不支持此转码方式")
+    _, url = xiaomusic.music_library.expand_self_url(url)
+    return await _transcode_mp3(url)
+
+
 @router.get("/proxy/{type}", summary="类型化代理接口")
 async def proxy_with_type(
     request: Request, type: str, urlb64: str = "", token: str = "", transcode: str = ""
@@ -518,6 +538,7 @@ async def proxy_with_type(
         if transcode:
             if is_radio:
                 raise HTTPException(status_code=400, detail="电台不支持此转码方式")
+            _, real_url = xiaomusic.music_library.expand_self_url(real_url)
             return await _transcode_mp3(real_url)
         # 不删除 token，允许音箱和 ffprobe 多次请求同一首歌
         import base64 as _b64

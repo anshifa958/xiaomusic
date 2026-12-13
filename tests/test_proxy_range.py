@@ -17,6 +17,7 @@ def load_handler(namespace, name="_proxy_handler"):
     node = next(
         n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == name
     )
+    node.decorator_list = []
     exec(
         compile(
             ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[])),
@@ -29,6 +30,32 @@ def load_handler(namespace, name="_proxy_handler"):
 
 
 class ProxyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_queue_transcodes_at_playback_and_fills_duration(self):
+        song = {"id": "song", "duration": 0}
+        queue = {
+            "native": True,
+            "stream_token": "queue",
+            "songs": [song],
+            "provider": "qq",
+        }
+        inspect_audio = AsyncMock(return_value=(True, 123.5))
+        transcode = AsyncMock(return_value="stream")
+        from xiaomusic.audio_playback import fill_missing_duration
+
+        ns = {
+            "xiaomusic": SimpleNamespace(_platform_queues={"device": queue}),
+            "platform_music_service": SimpleNamespace(
+                get_play_url=AsyncMock(return_value="https://example.org/audio")
+            ),
+            "inspect_audio": inspect_audio,
+            "fill_missing_duration": fill_missing_duration,
+            "_transcode_mp3": transcode,
+        }
+        handler = load_handler(ns, "online_stream")
+        self.assertEqual(await handler("queue", 0), "stream")
+        self.assertEqual(song["duration"], 123.5)
+        transcode.assert_awaited_once_with("https://example.org/audio")
+
     async def test_transcode_streams_memory_and_stops_process(self):
         class Process:
             returncode = None

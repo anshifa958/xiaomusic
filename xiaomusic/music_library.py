@@ -14,6 +14,7 @@ from collections import OrderedDict
 from dataclasses import asdict
 from urllib.parse import parse_qs, urlparse
 
+from xiaomusic.audio_playback import requires_transcode
 from xiaomusic.events import CONFIG_CHANGED
 from xiaomusic.utils.file_utils import (
     not_in_dirs,
@@ -1042,14 +1043,17 @@ class MusicLibrary:
             if not url:
                 return "", None
 
-        # Remote streams are passed through unchanged; this edition does not transcode.
         resolved_origin_url = url
         is_bilibili_page = False
 
         if self.config.web_music_proxy or url.startswith("self://") or is_bilibili_page:
             # 判断是否为电台，传入 radio 参数
             is_radio = self.is_web_radio_music(name)
-            proxy_url = self._get_proxy_url(resolved_origin_url, is_radio=is_radio)
+            _, probe_url = self.expand_self_url(resolved_origin_url)
+            transcode = not is_radio and await requires_transcode(probe_url)
+            proxy_url = self._get_proxy_url(
+                resolved_origin_url, is_radio=is_radio, transcode=transcode
+            )
             return proxy_url, resolved_origin_url
 
         return resolved_origin_url, None
@@ -1070,7 +1074,7 @@ class MusicLibrary:
             self.log.error(f"_get_url_from_api use api fail. name:{name}, url:{url}")
         return url
 
-    def _get_proxy_url(self, origin_url, is_radio=None):
+    def _get_proxy_url(self, origin_url, is_radio=None, transcode=False):
         """获取代理URL
 
         使用短 token 替代完整 base64 URL，避免 URL 过长超出小爱音箱等设备固件的
@@ -1089,10 +1093,15 @@ class MusicLibrary:
             proxy_type = "radio" if is_radio else "music"
             token = secrets.token_urlsafe(8)
             set_proxy_token(token, origin_url, bool(is_radio))
-            proxy_url = f"{self.config.hostname}:{self.config.public_port}/proxy/{proxy_type}?token={token}"
+            if transcode and not is_radio:
+                proxy_url = f"{self.config.hostname}:{self.config.public_port}/proxy-mp3/{token}"
+            else:
+                proxy_url = f"{self.config.hostname}:{self.config.public_port}/proxy/{proxy_type}?token={token}"
             self.log.info(f"Using token proxy url: {proxy_url}")
             return proxy_url
         except Exception as e:
+            if transcode:
+                raise
             # fallback: 兼容旧方式
             self.log.warning(f"token proxy failed, fallback to urlb64: {e}")
             urlb64 = base64.b64encode(origin_url.encode("utf-8")).decode("utf-8")

@@ -12,6 +12,7 @@ from logging.handlers import RotatingFileHandler
 import aiohttp
 
 from xiaomusic import __version__
+from xiaomusic.audio_playback import fill_missing_duration, inspect_audio
 from xiaomusic.auth import AuthManager
 from xiaomusic.command_handler import CommandHandler
 from xiaomusic.config import Config
@@ -711,7 +712,11 @@ class XiaoMusic:
                 url = await platform_music_service.get_play_url(
                     queue["provider"], song["id"], song
                 )
-                url = self.music_library._get_proxy_url(url, is_radio=False)
+                transcode, actual_duration = await inspect_audio(url)
+                fill_missing_duration(song, queue["provider"], actual_duration)
+                url = self.music_library._get_proxy_url(
+                    url, is_radio=False, transcode=transcode
+                )
                 title = str(song.get("title") or "").strip()
                 artist = str(song.get("artist") or "").strip()
                 name = f"{title}-{artist}" if artist else title

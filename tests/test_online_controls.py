@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from xiaomusic.audio_playback import fill_missing_duration
 from xiaomusic.music_matching import voice_song_matches, voice_song_parts
 from xiaomusic.native_queue import build_native_queue
 from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
@@ -88,6 +89,8 @@ ns = {
     "time": time,
     "math": math,
     "platform_music_service": service,
+    "inspect_audio": AsyncMock(return_value=(False, None)),
+    "fill_missing_duration": fill_missing_duration,
     "build_native_queue": build_native_queue,
     "voice_song_matches": voice_song_matches,
     "voice_song_parts": voice_song_parts,
@@ -127,7 +130,9 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.mode_dir = tempfile.TemporaryDirectory()
         self.p.config = SimpleNamespace(conf_path=self.mode_dir.name)
         self.p.play_url = AsyncMock(return_value=[{"code": 0}])
-        self.p.music_library = SimpleNamespace(_get_proxy_url=lambda url, is_radio: url)
+        self.p.music_library = SimpleNamespace(
+            _get_proxy_url=lambda url, is_radio, **kw: url
+        )
         self.mina = SimpleNamespace(
             player_pause=AsyncMock(return_value={"code": 0}),
             player_play=AsyncMock(return_value={"code": 0}),
@@ -205,7 +210,9 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["provider"], "qq")
 
     async def test_netease_playback_uses_proxy(self):
-        self.p.music_library._get_proxy_url = lambda url, is_radio: "http://proxy/audio"
+        self.p.music_library._get_proxy_url = lambda url, is_radio, **kw: (
+            "http://proxy/audio"
+        )
         service.get_play_url = AsyncMock(return_value="https://audio.example/song.flac")
         await self.p.platform_play_songs("d", "netease", [self.songs[0]])
         self.assertEqual(
