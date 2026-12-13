@@ -226,6 +226,20 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["success"])
         self.p.platform_play_songs.assert_not_awaited()
 
+    async def test_voice_search_retries_normalized_query_after_upstream_error(self):
+        set_voice_provider(self.mode_dir.name, "qq")
+        correct = {"id": "2", "title": "晴天", "artist": "周杰伦"}
+        service.search = AsyncMock(
+            side_effect=[RuntimeError("502"), {"data": [correct]}]
+        )
+        self.p.platform_play_songs = AsyncMock(return_value={"success": True})
+        result = await self.p.platform_voice_play("d", "周杰伦唱的晴天")
+        self.assertEqual(result["song"], correct)
+        self.assertEqual(
+            service.search.await_args_list[1].args[:2], ("qq", "周杰伦 晴天")
+        )
+        self.p.platform_play_songs.assert_awaited_once_with("d", "qq", [correct])
+
     async def test_voice_phrasings_match_the_requested_singer(self):
         correct = {"id": "2", "title": "晴天", "artist": "周杰伦"}
         wrong = {"id": "1", "title": "晴天", "artist": "清柚"}

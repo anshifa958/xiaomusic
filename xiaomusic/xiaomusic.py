@@ -1360,21 +1360,28 @@ class XiaoMusic:
 
         for provider in providers:
             try:
-                result = await platform_music_service.search(
-                    provider, keyword, page=1, limit=10
-                )
-                songs = result.get("data", []) if isinstance(result, dict) else []
-                songs = voice_song_matches(keyword, songs)
                 parts = voice_song_parts(keyword)
-                if not songs and parts:
+                queries = [keyword]
+                if parts:
                     singer, title = parts
-                    result = await platform_music_service.search(
-                        provider, f"{singer} {title}", page=1, limit=20
-                    )
+                    queries.append(f"{singer} {title}")
+                songs = []
+                for query in queries:
+                    try:
+                        result = await platform_music_service.search(
+                            provider, query, page=1, limit=20
+                        )
+                    except Exception as exc:
+                        self.log.warning(
+                            "%s 搜索失败：%s", provider, type(exc).__name__
+                        )
+                        continue
                     songs = voice_song_matches(
                         keyword,
                         result.get("data", []) if isinstance(result, dict) else [],
                     )
+                    if songs:
+                        break
                 if not songs:
                     self.log.info("%s 未搜索到歌曲：%s", provider, keyword)
                     continue
