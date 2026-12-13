@@ -65,6 +65,52 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual((service.path / "old.js").read_text(), "old valid version")
             self.assertFalse((service.path / "dead.js").exists())
+            status = service.status()
+            self.assertIsNotNone(status["checked_at"])
+            self.assertEqual(
+                next(s for s in status["sources"] if s["name"] == "dead")[
+                    "upstream_status"
+                ],
+                "失效",
+            )
+
+    async def test_source_settings_persist_and_affect_resolution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["first", "second"]))
+            (service.path / "first.js").write_text("first")
+            (service.path / "second.js").write_text("second")
+            service._worker = AsyncMock(
+                return_value={"url": "https://audio.example/test.mp3"}
+            )
+            service.validate_audio = AsyncMock(return_value=True)
+            service.save_settings({"disabled_sources": ["first"], "auto_update": False})
+            self.assertFalse(LXSources(directory).settings()["auto_update"])
+            result = await service.resolve("qq", {"id": "1"})
+            self.assertEqual(result, "https://audio.example/test.mp3")
+            self.assertEqual(service._worker.await_args.args[0]["script"], "second")
+            service.save_settings({"enabled": False})
+            self.assertIsNone(await service.resolve("qq", {"id": "1"}))
+            with self.assertRaises(ValueError):
+                service.save_settings({"enabled": "false"})
+
+    async def test_failed_refresh_keeps_previous_report_and_shows_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            report = {
+                "sources": {"old": "可用"},
+                "checked_at": "2026-12-13T01:00:00+08:00",
+            }
+            (service.path / "report.json").write_text(json.dumps(report))
+            service._refresh = AsyncMock(side_effect=OSError("offline"))
+            with self.assertRaises(OSError):
+                await service.refresh()
+            status = service.status()
+            self.assertEqual(status["checked_at"], report["checked_at"])
+            self.assertEqual(status["last_error"], "更新失败，请稍后重试")
+            self.assertFalse(status["refreshing"])
 
     async def test_worker_initializes_and_resolves(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +136,8 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             service.validate_audio = AsyncMock(return_value=True)
             result = await service.resolve("netease", {"id": "123"})
             self.assertEqual(result, "https://audio.example/test.mp3")
+            by_name = {s["name"]: s for s in service.status()["sources"]}
+            self.assertEqual(by_name["working"]["last_result"], "成功")
 
     async def test_unreachable_audio_url_is_skipped(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,6 +34,105 @@ class LXSources:
             Path(conf_path or os.getenv("XIAOMUSIC_CONF_PATH", "conf")) / "lx_sources"
         )
         self._lock = asyncio.Lock()
+        self.refreshing = False
+        self.last_error = None
+        self._manual_task = None
+        self._last_results = {}
+
+    def settings(self):
+        defaults = {"enabled": True, "auto_update": True, "disabled_sources": []}
+        try:
+            stored = json.loads(
+                (self.path / "settings.json").read_text(encoding="utf-8")
+            )
+            if isinstance(stored, dict):
+                for key in ("enabled", "auto_update"):
+                    if isinstance(stored.get(key), bool):
+                        defaults[key] = stored[key]
+                if isinstance(stored.get("disabled_sources"), list):
+                    defaults["disabled_sources"] = [
+                        n
+                        for n in stored["disabled_sources"]
+                        if isinstance(n, str) and re.fullmatch(r"[a-z0-9_-]+", n)
+                    ]
+        except (OSError, ValueError):
+            pass
+        return defaults
+
+    def save_settings(self, changes):
+        if not isinstance(changes, dict) or set(changes) - {
+            "enabled",
+            "auto_update",
+            "disabled_sources",
+        }:
+            raise ValueError("无效的音源设置")
+        for key in ("enabled", "auto_update"):
+            if key in changes and not isinstance(changes[key], bool):
+                raise ValueError("开关设置必须为布尔值")
+        if "disabled_sources" in changes and (
+            not isinstance(changes["disabled_sources"], list)
+            or any(
+                not isinstance(n, str) or not re.fullmatch(r"[a-z0-9_-]+", n)
+                for n in changes["disabled_sources"]
+            )
+        ):
+            raise ValueError("无效的音源名称")
+        result = self.settings()
+        result.update(changes)
+        self.path.mkdir(parents=True, exist_ok=True)
+        tmp = self.path / "settings.tmp"
+        tmp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path / "settings.json")
+        return result
+
+    def status(self):
+        try:
+            report = json.loads((self.path / "report.json").read_text(encoding="utf-8"))
+            if not isinstance(report, dict):
+                report = {}
+        except (OSError, ValueError):
+            report = {}
+        try:
+            active = json.loads((self.path / "active.json").read_text(encoding="utf-8"))
+            if not isinstance(active, list):
+                active = []
+        except (OSError, ValueError):
+            active = []
+        statuses = (
+            report.get("sources") if isinstance(report.get("sources"), dict) else {}
+        )
+        names = sorted(set(statuses) | {n for n in active if isinstance(n, str)})
+        settings = self.settings()
+        return {
+            "settings": settings,
+            "refreshing": self.refreshing,
+            "last_error": self.last_error,
+            "checked_at": report.get("checked_at"),
+            "upstream_updated_at": report.get("updated_at"),
+            "sources": [
+                {
+                    "name": n,
+                    "upstream_status": statuses.get(n, "未知"),
+                    "loaded": n in active,
+                    "enabled": n not in settings["disabled_sources"],
+                    "last_result": self._last_results.get(n),
+                }
+                for n in names
+            ],
+        }
+
+    def start_refresh(self):
+        if self.refreshing or (self._manual_task and not self._manual_task.done()):
+            return False
+
+        async def run():
+            try:
+                await self.refresh()
+            except Exception:
+                LOG.warning("Manual LX source refresh failed")
+
+        self._manual_task = asyncio.create_task(run())
+        return True
 
     async def _worker(self, payload, timeout=22):
         node = shutil.which("node")
@@ -82,6 +182,20 @@ class LXSources:
         return result
 
     async def refresh(self):
+        if self.refreshing:
+            return
+        self.refreshing = True
+        self.last_error = None
+        try:
+            await self._refresh()
+        except Exception as exc:
+            self.last_error = "更新失败，请稍后重试"
+            LOG.warning("LX source refresh failed: %s", type(exc).__name__)
+            raise
+        finally:
+            self.refreshing = False
+
+    async def _refresh(self):
         async with self._lock:
             timeout = aiohttp.ClientTimeout(total=20)
             async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -153,6 +267,16 @@ class LXSources:
                 temp = self.path / "active.tmp"
                 temp.write_text(json.dumps(updated), encoding="utf-8")
                 os.replace(temp, self.path / "active.json")
+                report = {
+                    "sources": statuses,
+                    "updated_at": state.get("updated_at"),
+                    "checked_at": datetime.now().astimezone().isoformat(),
+                }
+                temp = self.path / "report.tmp"
+                temp.write_text(
+                    json.dumps(report, ensure_ascii=False), encoding="utf-8"
+                )
+                os.replace(temp, self.path / "report.json")
                 LOG.info(
                     "LX source update: %d available; upstream report %s",
                     len(updated),
@@ -162,7 +286,8 @@ class LXSources:
     async def run_daily(self):
         while True:
             try:
-                await self.refresh()
+                if self.settings()["auto_update"]:
+                    await self.refresh()
             except Exception as exc:
                 LOG.warning("LX source refresh failed: %s", type(exc).__name__)
             await asyncio.sleep(24 * 60 * 60)
@@ -186,12 +311,16 @@ class LXSources:
                 )
 
     async def resolve(self, provider, song):
+        settings = self.settings()
+        if not settings["enabled"]:
+            return None
         try:
             names = json.loads((self.path / "active.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         if not isinstance(names, list):
             return None
+        names = [name for name in names if name not in settings["disabled_sources"]]
 
         async def attempt(name):
             if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_-]+", name):
@@ -204,9 +333,12 @@ class LXSources:
                     )
                 ).get("url")
                 if url and await self.validate_audio(url):
+                    self._last_results[name] = "成功"
                     return url
+                self._last_results[name] = "未成功"
                 return None
             except Exception as exc:
+                self._last_results[name] = "未成功"
                 LOG.info("LX source %s failed: %s", name, type(exc).__name__)
                 return None
 

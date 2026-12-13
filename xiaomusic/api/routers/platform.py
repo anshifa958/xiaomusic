@@ -6,10 +6,33 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from xiaomusic.api.dependencies import config, verification, xiaomusic
+from xiaomusic.lx_sources import lx_sources
 from xiaomusic.platform_music import platform_music_service
 from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
 
 router = APIRouter(dependencies=[Depends(verification)])
+
+
+@router.get("/api/lx-sources")
+async def get_lx_sources():
+    return lx_sources.status()
+
+
+@router.put("/api/lx-sources/settings")
+async def update_lx_source_settings(data: dict):
+    try:
+        old_auto = lx_sources.settings()["auto_update"]
+        settings = lx_sources.save_settings(data)
+        if not old_auto and settings["auto_update"]:
+            lx_sources.start_refresh()
+        return settings
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/lx-sources/refresh")
+async def refresh_lx_sources():
+    return {"started": lx_sources.start_refresh()}
 
 
 def _raise_api_error(exc):

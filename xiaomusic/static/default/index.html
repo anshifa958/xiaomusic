@@ -10,7 +10,7 @@
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
     <link rel="stylesheet" href="./main.css?version=remote-only-3">
-    <link rel="stylesheet" href="./remote.css?version=viewport-fit-4">
+    <link rel="stylesheet" href="./remote.css?version=lx-sources-1">
     <link rel="icon" href="./favicon.ico">
 
 <style>
@@ -126,6 +126,10 @@
                     <span class="material-icons" aria-hidden="true">emoji_nature</span>
                     <p>测试</p>
                 </div>
+                <div onclick="openLXSources()" class="icon-item" role="button" aria-label="音源设置" tabindex="0">
+                    <span class="material-icons" aria-hidden="true">library_music</span>
+                    <p>音源</p>
+                </div>
                 <div onclick="openSettings()" class="icon-item" role="button" aria-label="打开设置" tabindex="0">
                     <span class="material-icons" aria-hidden="true">settings</span>
                     <p>设置</p>
@@ -185,6 +189,18 @@
 
     <!-- 弹窗遮罩层 -->
     <div class="component-overlay" id="component-overlay" onclick="closeAllDialogs()"></div>
+
+    <div class="component lx-panel" id="lx-sources-component" role="dialog" aria-modal="true" aria-labelledby="lx-sources-title">
+        <div class="lx-heading"><div><h2 id="lx-sources-title">音源设置</h2><p>平台无法播放时，使用洛雪音源补充</p></div><button type="button" class="lx-close" onclick="closeDialog('lx-sources-component')" aria-label="关闭">×</button></div>
+        <div class="lx-settings">
+            <label><span><strong>启用音源回落</strong><small>QQ / 网易云都不可播放时尝试</small></span><input id="lx-enabled" type="checkbox" onchange="saveLXSetting('enabled', this.checked)"></label>
+            <label><span><strong>自动更新音源</strong><small>启动时及此后每 24 小时检查</small></span><input id="lx-auto-update" type="checkbox" onchange="saveLXSetting('auto_update', this.checked)"></label>
+        </div>
+        <div class="lx-section-header"><div><strong>音源状态</strong><small id="lx-checked">正在读取…</small></div><button type="button" id="lx-refresh" onclick="refreshLXSources()">立即更新</button></div>
+        <p class="lx-explanation">上游状态仅表示其线路检测结果，歌曲能否播放以实际取链为准。</p>
+        <div id="lx-message" class="lx-message" role="status" aria-live="polite"></div>
+        <div id="lx-source-list" class="lx-source-list"></div>
+    </div>
 
     <!-- 定时关机组件 -->
     <div class="component" id="timer-component" role="dialog" aria-modal="true" aria-labelledby="timer-title">
@@ -267,6 +283,7 @@
 
     <script src="./md.js?version=speaker-modes-4">
     </script>
+    <script src="./lx-sources-ui.js?version=1"></script>
     <script>
 
         // ===================== 新增功能：快进快退 + 倍速调节 =====================
