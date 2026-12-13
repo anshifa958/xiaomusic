@@ -10,7 +10,7 @@
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
     <link rel="stylesheet" href="./main.css?version=remote-only-3">
-    <link rel="stylesheet" href="./remote.css?version=lx-sources-test-1">
+    <link rel="stylesheet" href="./remote.css?version=song-original-link-1">
     <link rel="icon" href="./favicon.ico">
 
 <style>
@@ -73,10 +73,10 @@
                     <span class="tooltip">快退10秒</span>
                 </div>
 
-                <div onclick="play()" class="control-button" role="button" aria-label="播放/暂停" tabindex="0">
+                <div id="playPauseButton" onclick="play()" class="control-button" role="button" aria-label="开始播放" tabindex="0">
                     <span id="playPauseIcon" class="material-icons-outlined play"
-                          aria-hidden="true">play_circle_outline</span>
-                    <span class="tooltip">播放/暂停</span>
+                          aria-hidden="true">play_arrow</span>
+                    <span class="tooltip">播放</span>
                 </div>
 
                 <!-- 新增：快进10秒按钮 -->
@@ -281,7 +281,7 @@
     <!-- 屏幕阅读器状态通知区域 -->
     <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="./md.js?version=speaker-modes-4">
+    <script src="./md.js?version=song-original-link-1">
     </script>
     <script src="./lx-sources-ui.js?version=2"></script>
     <script>

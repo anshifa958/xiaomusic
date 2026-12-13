@@ -169,6 +169,32 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.mode_dir.cleanup()
 
+    async def test_status_returns_only_current_song_original_url(self):
+        await self.p.platform_play_songs("d", "qq", self.songs)
+        queue = self.p._platform_queues["d"]
+        queue["source_urls"] = {
+            0: "https://audio.example/first",
+            1: "https://audio.example/second",
+        }
+        self.assertEqual(
+            self.p.platform_playback_status("d")["original_url"],
+            "https://audio.example/first",
+        )
+        queue.update(current=self.songs[1], current_index=1)
+        self.assertEqual(
+            self.p.platform_playback_status("d")["original_url"],
+            "https://audio.example/second",
+        )
+        queue["source_urls"].pop(1)
+        self.assertEqual(self.p.platform_playback_status("d")["original_url"], "")
+        queue["transitioning"] = True
+        queue["source_urls"][1] = "https://audio.example/second"
+        self.assertEqual(self.p.platform_playback_status("d")["original_url"], "")
+        queue["transition_action"] = "seek"
+        status = self.p.platform_playback_status("d")
+        self.assertEqual(status["original_url"], "https://audio.example/second")
+        self.assertEqual(status["transition_action"], "seek")
+
     async def test_speaker_mode_preserved_when_queue_is_replaced(self):
         self.device.get_player_status.return_value = {
             "loop_type": 3,

@@ -712,6 +712,7 @@ class XiaoMusic:
                 url = await platform_music_service.get_play_url(
                     queue["provider"], song["id"], song
                 )
+                original_url = url
                 transcode, actual_duration = await inspect_audio(url)
                 fill_missing_duration(song, queue["provider"], actual_duration)
                 url = self.music_library._get_proxy_url(
@@ -738,6 +739,7 @@ class XiaoMusic:
                 )
                 if not results or not any(self._platform_result_ok(r) for r in results):
                     raise RuntimeError("音箱没有确认播放请求")
+                queue.setdefault("source_urls", {})[queue["index"] - 1] = original_url
                 duration = float(song.get("duration") or 0)
                 if queue["provider"] == "netease" or duration > 1000:
                     duration /= 1000
@@ -819,6 +821,7 @@ class XiaoMusic:
                 "offset": 0,
                 "duration": 0,
                 "title": "",
+                "original_url": "",
             }
         elapsed = queue.get("elapsed", 0)
         if queue.get("playing"):
@@ -829,10 +832,20 @@ class XiaoMusic:
             "playing": queue.get("playing", False),
             "stopped": queue.get("stopped", False),
             "transitioning": queue.get("transitioning", False),
+            "transition_action": queue.get("transition_action", ""),
             "mode": queue.get("mode", "all"),
             "provider": queue["provider"],
             "title": song.get("title", ""),
             "artist": song.get("artist", ""),
+            "original_url": (
+                queue.get("source_urls", {}).get(queue.get("current_index"), "")
+                if not queue.get("stopped")
+                and (
+                    not queue.get("transitioning")
+                    or queue.get("transition_action") in ("seek", "mode", "toggle")
+                )
+                else ""
+            ),
             "playlist": queue.get("name", ""),
             "offset": min(elapsed, queue.get("duration", 0)),
             "duration": queue.get("duration", 0),
@@ -1064,12 +1077,14 @@ class XiaoMusic:
             raise ValueError("正在切换歌曲，请稍候")
         if queue.get("native"):
             queue["transitioning"] = True
+            queue["transition_action"] = action
             try:
                 return await self._platform_native_control(
                     did, queue, action, mode, position
                 )
             finally:
                 queue["transitioning"] = False
+                queue.pop("transition_action", None)
         if action == "mode":
             if mode not in ("all", "one", "random"):
                 raise ValueError("不支持的播放模式")

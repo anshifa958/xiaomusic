@@ -64,10 +64,13 @@ async def online_stream(token: str, index: int):
         if queue.get("current") is song and not queue.get("duration") and duration:
             queue["duration"] = duration
         if transcode:
-            return await _transcode_mp3(url)
-        url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
+            response = await _transcode_mp3(url)
+            queue.setdefault("source_urls", {})[index] = url
+            return response
+        proxy_url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
+        queue.setdefault("source_urls", {})[index] = url
         return RedirectResponse(
-            url, status_code=302, headers={"Cache-Control": "no-store"}
+            proxy_url, status_code=302, headers={"Cache-Control": "no-store"}
         )
     except Exception as exc:
         log.warning("在线歌曲链接获取失败：%s", type(exc).__name__)

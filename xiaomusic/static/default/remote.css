@@ -44,7 +44,13 @@ body.index_page {
 .index_page input.progress::-moz-range-thumb { width: 10px; height: 10px; border: 2px solid white; border-radius: 50%; background: #1eaf68; box-shadow: 0 0 0 1px #1eaf68; }
 .index_page .audio-section { margin: 34px 0 10px; }
 .index_page .current-song { color: #27303a; font-weight: 650; }
+.index_page .current-song a { color: inherit; text-decoration: underline; text-decoration-color: #20a96d; text-underline-offset: 3px; }
+.index_page .current-song a:hover, .index_page .current-song a:focus-visible { color: #168854; }
 .index_page .control-button.play, .index_page .play { color: #1eaf68; }
+.index_page .control-button:has(#playPauseIcon) { width: 58px; height: 58px; background: #19a966; box-shadow: 0 5px 14px rgba(25, 169, 102, .22); }
+.index_page .control-button:has(#playPauseIcon):hover { background: #138d55; box-shadow: 0 7px 18px rgba(25, 169, 102, .3); transform: scale(1.04); }
+.index_page #playPauseIcon { font-size: 30px !important; color: #fff !important; }
+.index_page .control-button:has(#playPauseIcon):focus-visible { outline: 3px solid #a5dfc1; outline-offset: 3px; }
 .index_page .mode-controls { border-color: #edf0f2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .index_page .mode-controls .icon-item { background: #f7f9f9; border-radius: 12px; }
 .index_page .mode-controls .icon-item:hover { background: #edf9f2; }

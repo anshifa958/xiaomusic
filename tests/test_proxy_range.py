@@ -54,7 +54,41 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         handler = load_handler(ns, "online_stream")
         self.assertEqual(await handler("queue", 0), "stream")
         self.assertEqual(song["duration"], 123.5)
+        self.assertEqual(queue["source_urls"][0], "https://example.org/audio")
         transcode.assert_awaited_once_with("https://example.org/audio")
+
+    async def test_native_queue_stores_original_url_for_each_song(self):
+        queue = {
+            "native": True,
+            "stream_token": "queue",
+            "songs": [{"id": "a"}, {"id": "b"}],
+            "provider": "qq",
+        }
+        from xiaomusic.audio_playback import fill_missing_duration
+
+        ns = {
+            "xiaomusic": SimpleNamespace(
+                _platform_queues={"device": queue},
+                music_library=SimpleNamespace(
+                    _get_proxy_url=lambda url, is_radio: "http://proxy"
+                ),
+            ),
+            "platform_music_service": SimpleNamespace(
+                get_play_url=AsyncMock(
+                    side_effect=["https://audio.example/b", "https://audio.example/a"]
+                )
+            ),
+            "inspect_audio": AsyncMock(return_value=(False, None)),
+            "fill_missing_duration": fill_missing_duration,
+            "RedirectResponse": lambda url, **kw: url,
+        }
+        handler = load_handler(ns, "online_stream")
+        await handler("queue", 1)
+        await handler("queue", 0)
+        self.assertEqual(
+            queue["source_urls"],
+            {0: "https://audio.example/a", 1: "https://audio.example/b"},
+        )
 
     async def test_transcode_streams_memory_and_stops_process(self):
         class Process:

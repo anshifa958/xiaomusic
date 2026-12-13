@@ -348,12 +348,12 @@ function loadAndPlayMusic(musicName) {
       isPlaying = true;
       lastMusicName = musicName;
       // 切换为暂停图标
-      playMusicIcon.textContent = 'pause_circle_outline';
+      playMusicIcon.textContent = 'pause';
 
       // 监听：歌曲播放完毕 → 自动切回播放图标
       audioElement.addEventListener("ended", function () {
       isPlaying = false;
-      playMusicIcon.textContent = "play_circle_outline";
+      playMusicIcon.textContent = "play_arrow";
       });
     }).fail(function () {
       alert("请求歌曲信息失败！");
@@ -367,13 +367,13 @@ function loadAndPlayMusic(musicName) {
     // 当前正在播放 → 暂停
     audioElement.pause();
     isPlaying = false;
-    playMusicIcon.textContent = "play_circle_outline";
+    playMusicIcon.textContent = "play_arrow";
   } else {
     // 当前已暂停 → 继续播放
     audioElement.play();
     isPlaying = true;
     // 切换为暂停图标
-    playMusicIcon.textContent = 'pause_circle_outline';
+    playMusicIcon.textContent = 'pause';
   }
 
 }
@@ -1467,11 +1467,31 @@ function startWebSocket(did, token) {
       const icons = {all:"repeat", one:"repeat_one", random:"shuffle"};
       $("#modeBtn .material-icons").text(icons[window.onlinePlayMode]);
       $("#modeBtn").attr("aria-label", ({all:"顺序循环", one:"单曲循环", random:"随机播放"})[window.onlinePlayMode] + "，点击切换播放模式");
-      $("#playPauseIcon").text(isPlaying ? "pause_circle_outline" : "play_circle_outline");
+      $("#playPauseIcon").text(isPlaying ? "pause" : "play_arrow");
+      $("#playPauseButton").attr("aria-label", isPlaying ? "暂停播放" : "开始播放");
+      $("#playPauseButton .tooltip").text(isPlaying ? "暂停" : "播放");
 
-      $("#playering-music").text(
-        online.transitioning ? "【正在切歌】" : (isPlaying ? `【播放中】 ${cur_music}` : (online.active && !online.stopped ? `【已暂停】 ${cur_music}` : `【空闲中】 ${cur_music}`)),
-      );
+      const songDisplay = $("#playering-music").empty();
+      const switchingSong = online.transitioning && (!online.transition_action || ["next", "previous"].includes(online.transition_action));
+      if (switchingSong) {
+        songDisplay.text("【正在切歌】");
+      } else {
+        const label = online.transitioning && online.transition_action === "seek" ? "【正在跳转】" : (isPlaying ? "【播放中】" : (online.active && !online.stopped ? "【已暂停】" : "【空闲中】"));
+        songDisplay.append(document.createTextNode(`${label} `));
+        let originalUrl = null;
+        try {
+          const parsed = new URL(online.original_url);
+          if (parsed.protocol === "http:" || parsed.protocol === "https:") originalUrl = parsed.href;
+        } catch (_) { /* No original link is available for this song. */ }
+        if (originalUrl && cur_music) {
+          $("<a>").text(cur_music).attr({
+            href: originalUrl, target: "_blank", rel: "noopener noreferrer",
+            referrerpolicy: "no-referrer", title: "打开当前歌曲的原始音频链接",
+          }).appendTo(songDisplay);
+        } else {
+          songDisplay.append(document.createTextNode(cur_music));
+        }
+      }
 
       offset = data.offset || 0;
       duration = data.duration || 0;
