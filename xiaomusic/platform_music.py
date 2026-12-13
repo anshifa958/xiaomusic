@@ -63,7 +63,15 @@ class PlatformMusicService:
         temp_path.replace(path)
 
     async def _request(
-        self, provider, endpoint, params=None, method="GET", body=None, *, use_auth=True
+        self,
+        provider,
+        endpoint,
+        params=None,
+        method="GET",
+        body=None,
+        *,
+        use_auth=True,
+        auth_verified=False,
     ):
         if provider not in self.PROVIDERS:
             raise ValueError("不支持的音乐平台")
@@ -72,6 +80,7 @@ class PlatformMusicService:
         if (
             provider in self.PROVIDERS
             and auth
+            and not auth_verified
             and not endpoint.startswith("/login/")
             and endpoint != "/logout"
         ):
@@ -335,6 +344,12 @@ class PlatformMusicService:
     async def search(self, provider, keyword, page=1, limit=20):
         if not keyword.strip():
             return {"success": False, "error": "请输入歌曲名称"}
+        if provider not in self.PROVIDERS:
+            raise ValueError("不支持的音乐平台")
+        status = await self.login_status(provider)
+        if not status.get("service_available"):
+            raise RuntimeError(f"{provider} 登录状态检查失败")
+        use_auth = bool(status.get("logged_in"))
         if provider == "qq":
             params = {
                 "keyword": keyword,
@@ -344,11 +359,19 @@ class PlatformMusicService:
             }
             try:
                 payload = await self._request(
-                    provider, "/search", params, use_auth=False
+                    provider,
+                    "/search",
+                    params,
+                    use_auth=use_auth,
+                    auth_verified=use_auth,
                 )
             except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError):
                 payload = await self._request(
-                    provider, "/search", params, use_auth=False
+                    provider,
+                    "/search",
+                    params,
+                    use_auth=use_auth,
+                    auth_verified=use_auth,
                 )
             data = self._data(payload)
             items = data.get("items") or data.get("list") or []
@@ -384,11 +407,19 @@ class PlatformMusicService:
             params = {"keywords": keyword, "type": 1, "limit": limit, "offset": offset}
             try:
                 payload = await self._request(
-                    provider, "/cloudsearch", params, use_auth=False
+                    provider,
+                    "/cloudsearch",
+                    params,
+                    use_auth=use_auth,
+                    auth_verified=use_auth,
                 )
             except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError):
                 payload = await self._request(
-                    provider, "/cloudsearch", params, use_auth=False
+                    provider,
+                    "/cloudsearch",
+                    params,
+                    use_auth=use_auth,
+                    auth_verified=use_auth,
                 )
             data = self._data(payload)
             result = data.get("result", data) if isinstance(data, dict) else {}

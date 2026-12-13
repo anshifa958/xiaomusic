@@ -66,6 +66,9 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_qq_search_retries_anonymously_on_api_error(self):
         service = PlatformMusicService()
+        service.login_status = AsyncMock(
+            return_value={"service_available": True, "logged_in": False}
+        )
         service._request = AsyncMock(
             side_effect=[
                 RuntimeError("502"),
@@ -76,12 +79,54 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"][0]["artist"], "周杰伦")
         self.assertEqual(service._request.await_count, 2)
         self.assertEqual(
-            service._request.await_args_list[0].kwargs, {"use_auth": False}
+            service._request.await_args_list[0].kwargs,
+            {"use_auth": False, "auth_verified": False},
         )
-        self.assertEqual(service._request.await_args.kwargs, {"use_auth": False})
+        self.assertEqual(
+            service._request.await_args.kwargs,
+            {"use_auth": False, "auth_verified": False},
+        )
+
+    async def test_search_uses_account_only_when_login_status_is_true(self):
+        for provider in ("qq", "netease"):
+            for logged in (False, True):
+                with self.subTest(provider=provider, logged=logged):
+                    service = PlatformMusicService()
+                    service.login_status = AsyncMock(
+                        return_value={"service_available": True, "logged_in": logged}
+                    )
+                    service._request = AsyncMock(return_value={})
+                    await service.search(provider, "测试")
+                    self.assertEqual(
+                        service._request.await_args.kwargs,
+                        {"use_auth": logged, "auth_verified": logged},
+                    )
+
+    async def test_search_fails_if_login_status_unknown(self):
+        service = PlatformMusicService()
+        service.login_status = AsyncMock(
+            return_value={"service_available": False, "logged_in": False}
+        )
+        service._request = AsyncMock()
+        with self.assertRaises(RuntimeError):
+            await service.search("qq", "测试")
+        service._request.assert_not_awaited()
+
+    async def test_logged_in_search_retry_stays_authenticated(self):
+        service = PlatformMusicService()
+        service.login_status = AsyncMock(
+            return_value={"service_available": True, "logged_in": True}
+        )
+        service._request = AsyncMock(side_effect=[RuntimeError("502"), {"items": []}])
+        await service.search("qq", "测试")
+        for call in service._request.await_args_list:
+            self.assertEqual(call.kwargs, {"use_auth": True, "auth_verified": True})
 
     async def test_qq_search_response(self):
         service = PlatformMusicService()
+        service.login_status = AsyncMock(
+            return_value={"service_available": True, "logged_in": False}
+        )
         service._request = AsyncMock(
             return_value={
                 "code": 200,
@@ -104,6 +149,9 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_netease_search_response(self):
         service = PlatformMusicService()
+        service.login_status = AsyncMock(
+            return_value={"service_available": True, "logged_in": False}
+        )
         service._request = AsyncMock(
             return_value={
                 "code": 200,
@@ -130,7 +178,10 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"][0]["id"], "123")
         self.assertEqual(result["data"][0]["artist"], "测试歌手")
         self.assertEqual(result["data"][0]["cover"], "https://img.example/1.jpg")
-        self.assertEqual(service._request.await_args.kwargs, {"use_auth": False})
+        self.assertEqual(
+            service._request.await_args.kwargs,
+            {"use_auth": False, "auth_verified": False},
+        )
 
     async def test_qq_play_url_nested_response(self):
         service = PlatformMusicService()
