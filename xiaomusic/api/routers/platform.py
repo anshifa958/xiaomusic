@@ -1,9 +1,10 @@
 """QQ Music and NetEase Cloud Music routes."""
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from xiaomusic.api.dependencies import config, verification, xiaomusic
 from xiaomusic.lx_sources import lx_sources
@@ -158,6 +159,35 @@ async def platform_play(data: dict):
         return await xiaomusic.platform_play_songs(did, provider, [song])
     except Exception as exc:
         _raise_api_error(exc)
+
+
+@router.post("/api/platform/song/direct-link")
+async def platform_direct_link(data: dict):
+    """Resolve one song only when requested, using the normal playback fallback."""
+    provider = data.get("provider", "")
+    song_id = str(data.get("song_id") or "")
+    if provider not in ("qq", "netease") or not song_id:
+        raise HTTPException(status_code=400, detail="请选择有效的歌曲")
+    song = {
+        "id": song_id,
+        "title": str(data.get("title") or ""),
+        "artist": str(data.get("artist") or ""),
+        "duration": data.get("duration") or 0,
+    }
+    if not song["title"] or not song["duration"] or provider == "qq":
+        try:
+            detail = await platform_music_service.song_detail(provider, song_id)
+            song.update({key: value for key, value in detail.items() if value})
+        except Exception:
+            pass
+    try:
+        url = await platform_music_service.get_play_url(provider, song_id, song)
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("无效的音频链接")
+        return JSONResponse({"url": url}, headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="未找到可播放的直链") from exc
 
 
 @router.post("/api/platform/control")

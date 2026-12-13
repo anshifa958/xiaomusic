@@ -233,6 +233,13 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.p._platform_apply_mode.assert_awaited_once_with("d", "one")
         self.assertEqual(self.p.platform_playback_status("d")["mode"], "one")
 
+    async def test_native_playlist_mode_is_sent_to_the_speaker(self):
+        await self.p.platform_play_songs("d", "qq", self.songs)
+        self.p._platform_queues["d"]["native"] = True
+        await self.p.platform_control("d", "mode", mode="random")
+        self.p._platform_apply_mode.assert_awaited_once_with("d", "random")
+        self.assertEqual(self.p.platform_playback_status("d")["mode"], "random")
+
     async def test_mode_is_not_saved_when_speaker_does_not_confirm(self):
         del self.p._platform_apply_mode
         await self.p.platform_play_songs("d", "qq", [self.songs[0]])
