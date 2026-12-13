@@ -49,6 +49,7 @@ methods = {
     "_platform_saved_mode",
     "_platform_remember_mode",
     "_platform_detect_mode",
+    "_platform_apply_mode",
     "_platform_play_queue_item",
     "_platform_play_queue_item_impl",
     "_platform_start_native_queue",
@@ -130,6 +131,7 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.mode_dir = tempfile.TemporaryDirectory()
         self.p.config = SimpleNamespace(conf_path=self.mode_dir.name)
         self.p.play_url = AsyncMock(return_value=[{"code": 0}])
+        self.p._platform_apply_mode = AsyncMock()
         self.p.music_library = SimpleNamespace(
             _get_proxy_url=lambda url, is_radio, **kw: url
         )
@@ -219,9 +221,27 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             )
 
     async def test_mode_can_be_changed_before_a_queue_is_started(self):
+        del self.p._platform_apply_mode
+        self.device.get_player_status.return_value = {"loop_type": 3}
         result = await self.p.platform_control("d", "mode", mode="random")
         self.mina.player_set_loop.assert_awaited_once_with("speaker", type=3)
         self.assertEqual(result["mode"], "random")
+
+    async def test_single_song_mode_is_sent_to_the_speaker(self):
+        await self.p.platform_play_songs("d", "qq", [self.songs[0]])
+        await self.p.platform_control("d", "mode", mode="one")
+        self.p._platform_apply_mode.assert_awaited_once_with("d", "one")
+        self.assertEqual(self.p.platform_playback_status("d")["mode"], "one")
+
+    async def test_mode_is_not_saved_when_speaker_does_not_confirm(self):
+        del self.p._platform_apply_mode
+        await self.p.platform_play_songs("d", "qq", [self.songs[0]])
+        self.device.get_player_status.return_value = {"loop_type": 3}
+        with patch("asyncio.sleep", new=AsyncMock()):
+            with self.assertRaisesRegex(RuntimeError, "未确认"):
+                await self.p.platform_control("d", "mode", mode="one")
+        self.mina.player_set_loop.assert_awaited_once_with("speaker", type=0)
+        self.assertNotEqual(self.p.platform_playback_status("d")["mode"], "one")
 
     async def test_voice_search_uses_saved_preference_and_falls_back(self):
         set_voice_provider(self.mode_dir.name, "netease")

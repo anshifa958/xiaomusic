@@ -523,6 +523,30 @@ class XiaoMusic:
             self.log.warning("读取音箱播放模式失败：%s", exc)
         return "all" if fallback in ("sequence", "single") else fallback
 
+    async def _platform_apply_mode(self, did, mode):
+        """Set the group mode and confirm that the selected speaker changed."""
+        modes = {"all": 1, "one": 0, "random": 3}
+        if mode not in modes:
+            raise ValueError("不支持的播放模式")
+        device = self.device_manager.devices[did]
+        ids = self.device_manager.get_group_device_id_list(device.group_name)
+        if not ids:
+            raise RuntimeError("没有可控制的音箱")
+        mina = device.auth_manager.mina_service
+        results = await asyncio.gather(
+            *(mina.player_set_loop(device_id, type=modes[mode]) for device_id in ids),
+            return_exceptions=True,
+        )
+        if not all(self._platform_result_ok(result) for result in results):
+            raise RuntimeError("音箱没有接受播放模式")
+        for attempt in range(4):
+            status = await device.get_player_status()
+            if status.get("loop_type") == modes[mode]:
+                return
+            if attempt < 3:
+                await asyncio.sleep(0.5)
+        raise RuntimeError("音箱未确认播放模式，请重试")
+
     async def platform_play_songs(self, did, provider, songs, name="", start_index=0):
         if provider not in ("qq", "netease") or not songs:
             raise ValueError("没有可播放的在线歌曲")
@@ -1051,24 +1075,7 @@ class XiaoMusic:
     async def platform_control(self, did, action, mode=None, position=None):
         queue = self._platform_queues.get(did)
         if not queue and action == "mode":
-            if mode not in ("all", "one", "random"):
-                raise ValueError("不支持的播放模式")
-            device = self.device_manager.devices[did]
-            ids = self.device_manager.get_group_device_id_list(device.group_name)
-            if not ids:
-                raise RuntimeError("没有可控制的音箱")
-            mina = device.auth_manager.mina_service
-            results = await asyncio.gather(
-                *(
-                    mina.player_set_loop(
-                        device_id, type={"all": 1, "one": 0, "random": 3}[mode]
-                    )
-                    for device_id in ids
-                ),
-                return_exceptions=True,
-            )
-            if not all(self._platform_result_ok(result) for result in results):
-                raise RuntimeError("音箱没有确认播放模式")
+            await self._platform_apply_mode(did, mode)
             self._platform_remember_mode(did, mode)
             return {"success": True, **self.platform_playback_status(did), "mode": mode}
         if not queue:
@@ -1078,6 +1085,8 @@ class XiaoMusic:
         if queue.get("native"):
             queue["transitioning"] = True
             queue["transition_action"] = action
+            if action == "mode":
+                queue["mode_revision"] = queue.get("mode_revision", 0) + 1
             try:
                 return await self._platform_native_control(
                     did, queue, action, mode, position
@@ -1086,11 +1095,16 @@ class XiaoMusic:
                 queue["transitioning"] = False
                 queue.pop("transition_action", None)
         if action == "mode":
-            if mode not in ("all", "one", "random"):
-                raise ValueError("不支持的播放模式")
-            queue["mode"] = mode
-            self._platform_remember_mode(did, mode)
-            queue["last_sync"] = time.monotonic()
+            queue.update(transitioning=True, transition_action="mode")
+            queue["mode_revision"] = queue.get("mode_revision", 0) + 1
+            try:
+                await self._platform_apply_mode(did, mode)
+                queue["mode"] = mode
+                self._platform_remember_mode(did, mode)
+                queue["last_sync"] = time.monotonic()
+            finally:
+                queue["transitioning"] = False
+                queue.pop("transition_action", None)
         elif action == "seek":
             if queue.get("stopped") or not queue.get("current"):
                 raise ValueError("请先播放在线歌曲")
@@ -1200,15 +1214,7 @@ class XiaoMusic:
                 raise RuntimeError("音箱没有确认播放控制命令")
 
         if action == "mode":
-            if mode not in ("all", "one", "random"):
-                raise ValueError("不支持的播放模式")
-            await send(
-                "player_set_loop",
-                {
-                    "media": "common",
-                    "type": 0 if mode == "one" else 3 if mode == "random" else 1,
-                },
-            )
+            await self._platform_apply_mode(did, mode)
             queue["mode"] = mode
             self._platform_remember_mode(did, mode)
             queue["last_sync"] = time.monotonic()
