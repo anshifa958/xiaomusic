@@ -10,22 +10,26 @@ FROM python:${PYTHON_VERSION}-alpine AS run-linux-amd64
 FROM python:${PYTHON_VERSION}-alpine AS run-linux-arm64
 FROM python:${PYTHON_VERSION}-bookworm AS run-linux-arm-v7
 
-# Build a small audio-focused ffprobe instead of installing the full multimedia stack.
+# Build audio-focused tools instead of installing the full multimedia stack.
 FROM python:${PYTHON_VERSION}-alpine AS ffprobe-builder
-RUN apk add --no-cache build-base curl openssl-dev xz
+RUN apk add --no-cache build-base curl lame-dev openssl-dev xz
 WORKDIR /build/ffprobe
 RUN curl -fsSLo ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz \
     && echo 'c0649ef9edd4176b90459e92b636be18077ca898f24fe1a8dc60f3c5fd58cf718db9720bbe804c6f6894453e21c0625d706ea37d3523fcb40d61779763d7d965  ffmpeg.tar.xz' | sha512sum -c - \
     && tar -xf ffmpeg.tar.xz --strip-components=1 \
     && ./configure --prefix=/out --disable-autodetect --disable-everything \
-        --disable-doc --disable-ffmpeg --disable-ffplay --enable-ffprobe \
-        --disable-x86asm --enable-openssl --enable-network \
-        --enable-protocol=http,https,tcp,tls,crypto \
+        --disable-doc --disable-ffplay --enable-ffmpeg --enable-ffprobe \
+        --disable-x86asm --enable-openssl --enable-libmp3lame --enable-network \
+        --enable-protocol=http,https,tcp,tls,crypto,pipe \
         --enable-demuxers --enable-parsers \
         --enable-decoder=aac,aac_latm,mp3,mp3float,flac,vorbis,opus,alac,ape,wavpack,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
-    && make -j2 ffprobe \
+        --enable-encoder=aac,flac,libmp3lame,pcm_s16le \
+        --enable-muxer=mp3,adts,flac,wav,ipod \
+        --enable-filter=anull,aformat,aresample,atrim,volume \
+    && make -j2 ffmpeg ffprobe \
+    && install -Dm755 ffmpeg /out/bin/ffmpeg \
     && install -Dm755 ffprobe /out/bin/ffprobe \
-    && strip /out/bin/ffprobe \
+    && strip /out/bin/ffmpeg /out/bin/ffprobe \
     && install -Dm644 COPYING.LGPLv2.1 /out/licenses/COPYING.LGPLv2.1
 
 FROM --platform=$BUILDPLATFORM alpine AS shelf
@@ -103,8 +107,9 @@ COPY --from=ffprobe-builder /out /tmp/ffprobe-build
 RUN if [ -f /etc/alpine-release ]; then \
         # Alpine运行时依赖
         apk add --no-cache \
-        nodejs \
-        && install -Dm755 /tmp/ffprobe-build/bin/ffprobe /usr/local/bin/ffprobe; \
+        nodejs lame-libs \
+        && install -Dm755 /tmp/ffprobe-build/bin/ffprobe /usr/local/bin/ffprobe \
+        && install -Dm755 /tmp/ffprobe-build/bin/ffmpeg /usr/local/bin/ffmpeg; \
     else \
         # Debian运行时依赖
         apt-get update && apt-get install -y --no-install-recommends \
