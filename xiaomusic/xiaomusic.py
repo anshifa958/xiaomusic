@@ -689,8 +689,6 @@ class XiaoMusic:
             queue["transitioning"] = False
 
     async def _platform_play_queue_item_impl(self, did, queue):
-        from urllib.parse import urlsplit
-
         songs = queue["songs"]
         while queue["index"] < len(songs):
             song = songs[queue["index"]]
@@ -713,10 +711,7 @@ class XiaoMusic:
                 url = await platform_music_service.get_play_url(
                     queue["provider"], song["id"], song
                 )
-                if queue["provider"] == "qq" or (urlsplit(url).hostname or "").endswith(
-                    ".qq.com"
-                ):
-                    url = self.music_library._get_proxy_url(url, is_radio=False)
+                url = self.music_library._get_proxy_url(url, is_radio=False)
                 title = str(song.get("title") or "").strip()
                 artist = str(song.get("artist") or "").strip()
                 name = f"{title}-{artist}" if artist else title

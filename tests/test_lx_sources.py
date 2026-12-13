@@ -160,7 +160,7 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                         call.args[0]["script"]
                         for call in service._worker.await_args_list
                     ],
-                    expected,
+                    expected * 3,
                 )
 
     async def test_failed_refresh_keeps_previous_report_and_shows_error(self):
@@ -263,6 +263,24 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 {"script": SCRIPT, "provider": "netease", "song": {"id": "123"}}
             )
             self.assertEqual(result["url"], "https://audio.example/test.mp3")
+            with self.assertRaises(ValueError):
+                await service._worker(
+                    {
+                        "script": SCRIPT,
+                        "provider": "netease",
+                        "song": {"id": "123"},
+                        "quality": "flac",
+                    }
+                )
+            result = await service._worker(
+                {
+                    "script": SCRIPT,
+                    "provider": "netease",
+                    "song": {"id": "123"},
+                    "quality": "128k",
+                }
+            )
+            self.assertEqual(result["url"], "https://audio.example/test.mp3")
 
     async def test_bad_source_is_skipped(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -292,7 +310,7 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             async def worker(payload):
                 return {"url": "https://audio.example/" + payload["script"]}
 
-            async def valid(url):
+            async def valid(url, **kwargs):
                 return url.endswith("second")
 
             service._worker = worker
@@ -399,6 +417,41 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await service.validate_audio("https://audio.example/"))
             Session.data = b"ID3\x04\x00audio"
             self.assertTrue(await service.validate_audio("https://audio.example/"))
+            self.assertFalse(
+                await service.validate_audio(
+                    "https://audio.example/", expected_flac=True
+                )
+            )
+            Session.data = b"fLaC\x00audio"
+            self.assertTrue(
+                await service.validate_audio(
+                    "https://audio.example/", expected_flac=True
+                )
+            )
+
+    async def test_lossless_source_wins_over_a_faster_non_flac_response(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["fast", "lossless"]))
+            for name in ("fast", "lossless"):
+                (service.path / (name + ".js")).write_text(name)
+
+            async def worker(payload):
+                if payload["script"] == "lossless":
+                    await asyncio.sleep(0.01)
+                return {"url": "https://audio.example/" + payload["script"]}
+
+            async def valid(url, *, expected_flac=False):
+                return not expected_flac or url.endswith("lossless")
+
+            service._worker = worker
+            service.validate_audio = valid
+            service.duration_matches = AsyncMock(return_value=True)
+            self.assertEqual(
+                await service.resolve("qq", {"id": "1", "duration": 269}),
+                "https://audio.example/lossless",
+            )
 
     async def test_official_failure_falls_back_to_lx(self):
         service = PlatformMusicService()
@@ -467,7 +520,7 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, "https://audio.example/other.mp3")
         resolve.assert_not_awaited()
         self.assertEqual(
-            service._get_platform_play_url.await_args_list[1].args, ("qq", "qq123")
+            service._get_platform_play_url.await_args_list[1].args[:2], ("qq", "qq123")
         )
 
     async def test_different_version_is_not_selected(self):
@@ -518,7 +571,7 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
     async def test_playlist_tracks_choose_fallback_independently(self):
         service = PlatformMusicService()
 
-        async def official(provider, song_id):
+        async def official(provider, song_id, song=None):
             if provider == "netease" and song_id == "n1":
                 return "https://audio.example/netease.mp3"
             raise RuntimeError("not available")

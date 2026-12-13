@@ -524,10 +524,7 @@ class PlatformMusicService:
         from xiaomusic.lx_sources import lx_sources
 
         try:
-            url = await self._get_platform_play_url(provider, song_id)
-            if not await lx_sources.duration_matches(url, provider, song):
-                raise RuntimeError("音频时长与歌曲不符或无法验证")
-            return url
+            return await self._get_platform_play_url(provider, song_id, song)
         except Exception as original:
             if provider not in self.PROVIDERS or not song_id:
                 raise
@@ -555,13 +552,9 @@ class PlatformMusicService:
                     ]
                     if len(candidates) == 1:
                         alternate_song = candidates[0]
-                        url = await self._get_platform_play_url(
-                            alternate, alternate_song["id"]
+                        return await self._get_platform_play_url(
+                            alternate, alternate_song["id"], alternate_song
                         )
-                        if await lx_sources.duration_matches(
-                            url, alternate, alternate_song
-                        ):
-                            return url
                 except Exception:
                     pass
             try:
@@ -605,53 +598,37 @@ class PlatformMusicService:
         except (TypeError, ValueError):
             return False
 
-    async def _get_platform_play_url(self, provider, song_id):
+    async def _get_platform_play_url(self, provider, song_id, song=None):
+        from xiaomusic.lx_sources import lx_sources
+
         if not song_id:
             raise ValueError("缺少歌曲 ID")
         if provider == "qq":
-            # LX06 and other speakers do not support FLAC. Prefer MP3.
-            url = None
-            for quality in ("320", "128"):
-                payload = await self._request(
-                    provider, f"/getMusicPlay/{song_id}", {"quality": quality}
-                )
-                data = self._data(payload)
-                url = self._extract_play_url(data)
-                if url:
-                    break
+            attempts = [
+                (f"/getMusicPlay/{song_id}", {"quality": quality}, quality == "flac")
+                for quality in ("flac", "320", "128")
+            ]
         elif provider == "netease":
-            # Prefer the maintained API Enhanced endpoint and its named quality levels.
-            # Do not enable "unblock": playback must respect account and rights restrictions.
-            payload = await self._request(
-                provider, "/song/url/v1", {"id": song_id, "level": "exhigh"}
-            )
-            data = self._data(payload)
-            if isinstance(data, list):
-                rows = data
-            elif isinstance(data, dict):
-                rows = data.get("data", [])
-            else:
-                rows = []
-            url = self._extract_play_url(rows)
-
-            # Fall back to the compatible legacy endpoint if v1 has no playable URL.
-            if not url:
-                payload = await self._request(
-                    provider, "/song/url", {"id": song_id, "br": 320000}
-                )
-                data = self._data(payload)
-                if isinstance(data, list):
-                    rows = data
-                elif isinstance(data, dict):
-                    rows = data.get("data", [])
-                else:
-                    rows = []
-                url = self._extract_play_url(rows)
+            attempts = [
+                ("/song/url/v1", {"id": song_id, "level": "lossless"}, True),
+                ("/song/url/v1", {"id": song_id, "level": "exhigh"}, False),
+                ("/song/url", {"id": song_id, "br": 320000}, False),
+            ]
         else:
             raise ValueError("不支持的音乐平台")
-        if not url:
-            raise RuntimeError("平台未返回可播放链接，可能是版权、会员、地区或曲目限制")
-        return url
+        for endpoint, params, require_flac in attempts:
+            try:
+                payload = await self._request(provider, endpoint, params)
+                url = self._extract_play_url(self._data(payload))
+                if not url:
+                    continue
+                if not await lx_sources.validate_audio(url, expected_flac=require_flac):
+                    continue
+                if await lx_sources.duration_matches(url, provider, song):
+                    return url
+            except Exception:
+                continue
+        raise RuntimeError("平台未返回可播放链接，可能是版权、会员、地区或曲目限制")
 
     @staticmethod
     def _playlist_items(payload, provider):

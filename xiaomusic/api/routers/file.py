@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import os
+import shutil
 import uuid
 from urllib.parse import urlparse
 
@@ -56,10 +57,7 @@ async def online_stream(token: str, index: int):
         url = await platform_music_service.get_play_url(
             queue["provider"], queue["songs"][index]["id"], queue["songs"][index]
         )
-        if queue["provider"] == "qq" or (urlparse(url).hostname or "").endswith(
-            ".qq.com"
-        ):
-            url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
+        url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
         return RedirectResponse(
             url, status_code=302, headers={"Cache-Control": "no-store"}
         )
@@ -430,9 +428,73 @@ async def _proxy_handler(urlb64: str, is_radio: bool, request: Request):
         raise HTTPException(status_code=500, detail=f"发生错误: {str(e)}") from e
 
 
+async def _transcode_mp3(url):
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise HTTPException(status_code=503, detail="音频转码不可用")
+    try:
+        process = await asyncio.create_subprocess_exec(
+            ffmpeg,
+            "-v",
+            "error",
+            "-nostdin",
+            "-rw_timeout",
+            "6000000",
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
+            "-i",
+            url,
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "192k",
+            "-f",
+            "mp3",
+            "pipe:1",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="音频转码不可用") from exc
+
+    async def close_process():
+        if process.returncode is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), timeout=3)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+
+    try:
+        first = await asyncio.wait_for(process.stdout.read(4096), timeout=15)
+        if not first:
+            await close_process()
+            raise HTTPException(status_code=502, detail="无法转码音频")
+    except BaseException:
+        await close_process()
+        raise
+
+    async def stream():
+        try:
+            yield first
+            while data := await process.stdout.read(65536):
+                yield data
+        finally:
+            await close_process()
+
+    return StreamingResponse(
+        stream(), media_type="audio/mpeg", background=BackgroundTask(close_process)
+    )
+
+
 @router.get("/proxy/{type}", summary="类型化代理接口")
 async def proxy_with_type(
-    request: Request, type: str, urlb64: str = "", token: str = ""
+    request: Request, type: str, urlb64: str = "", token: str = "", transcode: str = ""
 ):
     """支持路径参数的代理接口
 
@@ -442,6 +504,8 @@ async def proxy_with_type(
     """
     if type not in ("music", "radio"):
         raise HTTPException(status_code=400, detail="type 参数必须是 music 或 radio")
+    if transcode and (type != "music" or transcode != "mp3" or not token):
+        raise HTTPException(status_code=400, detail="无效的音频转码请求")
 
     is_radio = type == "radio"
 
@@ -451,6 +515,10 @@ async def proxy_with_type(
         if cached is None:
             raise HTTPException(status_code=404, detail="token 已过期或不存在")
         real_url, is_radio = cached
+        if transcode:
+            if is_radio:
+                raise HTTPException(status_code=400, detail="电台不支持此转码方式")
+            return await _transcode_mp3(real_url)
         # 不删除 token，允许音箱和 ffprobe 多次请求同一首歌
         import base64 as _b64
 

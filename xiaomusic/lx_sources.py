@@ -483,7 +483,7 @@ class LXSources:
                 max(0, (next_update_time() - datetime.now(LOCAL_TZ)).total_seconds())
             )
 
-    async def validate_audio(self, url):
+    async def validate_audio(self, url, *, expected_flac=False):
         if is_known_preview_url(url):
             return False
         timeout = aiohttp.ClientTimeout(total=8)
@@ -497,6 +497,10 @@ class LXSources:
                     (b"<!doctype html", b"<html", b'{"')
                 ):
                     return False
+                if expected_flac:
+                    return data.startswith(b"fLaC") or (
+                        data.startswith(b"OggS") and b"fLaC" in data
+                    )
                 if kind.startswith("audio/") or kind.startswith(
                     ("application/octet-stream", "application/ogg")
                 ):
@@ -605,19 +609,24 @@ class LXSources:
         for name in names:
             groups[rank(name)].append(name)
 
-        async def attempt(name):
+        async def attempt(name, quality):
             if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_-]+", name):
                 return None
             try:
                 script = (self.path / (name + ".js")).read_text(encoding="utf-8")
                 url = (
                     await self._worker(
-                        {"script": script, "provider": provider, "song": song}
+                        {
+                            "script": script,
+                            "provider": provider,
+                            "song": song,
+                            "quality": quality,
+                        }
                     )
                 ).get("url")
                 if (
                     url
-                    and await self.validate_audio(url)
+                    and await self.validate_audio(url, expected_flac=quality == "flac")
                     and await self.duration_matches(url, provider, song)
                 ):
                     self._last_results[name] = "成功"
@@ -630,23 +639,25 @@ class LXSources:
                 return None
 
         # Bounded parallelism and a finite overall deadline keep playback responsive.
-        for group in groups:
-            for pos in range(0, len(group), 3):
-                tasks = [
-                    asyncio.create_task(attempt(name)) for name in group[pos : pos + 3]
-                ]
-                try:
-                    for future in asyncio.as_completed(tasks, timeout=20):
-                        url = await future
-                        if url:
-                            return url
-                except asyncio.TimeoutError:
-                    pass
-                finally:
-                    for task in tasks:
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
+        for quality in ("flac", "320k", "128k"):
+            for group in groups:
+                for pos in range(0, len(group), 3):
+                    tasks = [
+                        asyncio.create_task(attempt(name, quality))
+                        for name in group[pos : pos + 3]
+                    ]
+                    try:
+                        for future in asyncio.as_completed(tasks, timeout=30):
+                            url = await future
+                            if url:
+                                return url
+                    except asyncio.TimeoutError:
+                        pass
+                    finally:
+                        for task in tasks:
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(*tasks, return_exceptions=True)
         return None
 
 

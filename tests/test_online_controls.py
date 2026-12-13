@@ -204,6 +204,14 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result["provider"], "qq")
 
+    async def test_netease_playback_uses_proxy(self):
+        self.p.music_library._get_proxy_url = lambda url, is_radio: "http://proxy/audio"
+        service.get_play_url = AsyncMock(return_value="https://audio.example/song.flac")
+        await self.p.platform_play_songs("d", "netease", [self.songs[0]])
+        self.assertEqual(
+            self.p.play_url.await_args.kwargs["arg1"], "http://proxy/audio"
+        )
+
     async def test_voice_song_with_artist_skips_wrong_singer_and_changes_platform(self):
         set_voice_provider(self.mode_dir.name, "netease")
         wrong = {"id": "1", "title": "晴天", "artist": "清柚"}

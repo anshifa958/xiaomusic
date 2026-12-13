@@ -9,7 +9,7 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', c => input += c);
 process.stdin.on('end', async () => {
   try {
-    const { script, provider, song, inspect } = JSON.parse(input);
+    const { script, provider, song, inspect, quality: requestedQuality } = JSON.parse(input);
     let handler, initialized;
     let initResolve;
     const init = new Promise(resolve => { initResolve = resolve; });
@@ -53,7 +53,8 @@ process.stdin.on('end', async () => {
     const platform = provider === 'qq' ? 'tx' : 'wy';
     if (!initialized.sources[platform]) throw Error('platform unsupported');
     const qualitys = initialized.sources[platform].qualitys || [];
-    const quality = qualitys.includes('320k') ? '320k' : '128k';
+    const quality = requestedQuality || (qualitys.includes('320k') ? '320k' : '128k');
+    if (requestedQuality && !qualitys.includes(requestedQuality)) throw Error('quality unsupported');
     const duration = Number(song.duration || 0);
     const musicInfo = { id: String(song.id), songmid: String(song.id), name: song.title || '', singer: song.artist || '', interval: provider === 'netease' || duration > 1000 ? duration / 1000 : duration };
     const url = await Promise.race([Promise.resolve(handler({ action: 'musicUrl', source: platform, info: { type: quality, musicInfo } })), new Promise((_, reject) => setTimeout(() => reject(Error('source request timed out')), 15000))]);

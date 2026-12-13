@@ -5,6 +5,15 @@ from xiaomusic.platform_music import PlatformMusicService
 
 
 class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        audio = patch(
+            "xiaomusic.lx_sources.lx_sources.validate_audio",
+            new_callable=AsyncMock,
+            return_value=True,
+        )
+        audio.start()
+        self.addCleanup(audio.stop)
+
     async def test_logged_out_qq_request_does_not_reuse_saved_credentials(self):
         service = PlatformMusicService()
         service._load_auth = Mock(
@@ -224,7 +233,7 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "https://audio.example/exhigh.flac")
         service._request.assert_awaited_once_with(
-            "netease", "/song/url/v1", {"id": "123", "level": "exhigh"}
+            "netease", "/song/url/v1", {"id": "123", "level": "lossless"}
         )
 
     async def test_netease_falls_back_when_v1_has_no_url(self):
@@ -243,6 +252,26 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "https://audio.example/fallback.mp3")
         self.assertEqual(service._request.await_count, 2)
+
+    async def test_platform_tries_lower_quality_when_lossless_duration_wrong(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                {"data": [{"url": "https://audio.example/wrong.flac"}]},
+                {"data": [{"url": "https://audio.example/full.mp3"}]},
+            ]
+        )
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.duration_matches",
+            new_callable=AsyncMock,
+            side_effect=[False, True],
+        ):
+            result = await service.get_play_url("netease", "123", {"duration": 269000})
+        self.assertEqual(result, "https://audio.example/full.mp3")
+        self.assertEqual(
+            [call.args[2]["level"] for call in service._request.await_args_list],
+            ["lossless", "exhigh"],
+        )
 
     def test_artist_normalization(self):
         self.assertEqual(

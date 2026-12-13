@@ -6,18 +6,16 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from urllib.parse import urlparse
 
 import aiohttp
 
 
-def load_handler(namespace):
+def load_handler(namespace, name="_proxy_handler"):
     tree = ast.parse(Path("xiaomusic/api/routers/file.py").read_text(encoding="utf-8"))
     node = next(
-        n
-        for n in tree.body
-        if isinstance(n, ast.AsyncFunctionDef) and n.name == "_proxy_handler"
+        n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == name
     )
     exec(
         compile(
@@ -27,10 +25,46 @@ def load_handler(namespace):
         ),
         namespace,
     )
-    return namespace["_proxy_handler"]
+    return namespace[name]
 
 
 class ProxyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_transcode_streams_memory_and_stops_process(self):
+        class Process:
+            returncode = None
+            stdout = SimpleNamespace(
+                read=AsyncMock(side_effect=[b"ID3", b"audio", b""])
+            )
+            wait = AsyncMock()
+
+            def terminate(self):
+                self.returncode = 0
+
+        class Streaming:
+            def __init__(self, iterator, **kwargs):
+                self.iterator, self.options = iterator, kwargs
+
+        process = Process()
+        ns = {
+            "asyncio": asyncio,
+            "shutil": SimpleNamespace(which=lambda _: "/usr/bin/ffmpeg"),
+            "StreamingResponse": Streaming,
+            "BackgroundTask": lambda f: f,
+        }
+        handler = load_handler(ns, "_transcode_mp3")
+        with patch(
+            "asyncio.create_subprocess_exec",
+            new_callable=AsyncMock,
+            return_value=process,
+        ) as create:
+            response = await handler("https://audio.example/test.flac")
+            self.assertEqual(
+                [chunk async for chunk in response.iterator], [b"ID3", b"audio"]
+            )
+        self.assertEqual(response.options["media_type"], "audio/mpeg")
+        self.assertIn("pipe:1", create.await_args.args)
+        process.wait.assert_awaited_once()
+
     async def test_range_is_forwarded_and_partial_response_preserved(self):
         class Content:
             async def iter_chunked(self, size):
