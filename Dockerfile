@@ -10,6 +10,24 @@ FROM python:${PYTHON_VERSION}-alpine AS run-linux-amd64
 FROM python:${PYTHON_VERSION}-alpine AS run-linux-arm64
 FROM python:${PYTHON_VERSION}-bookworm AS run-linux-arm-v7
 
+# Build a small audio-focused ffprobe instead of installing the full multimedia stack.
+FROM python:${PYTHON_VERSION}-alpine AS ffprobe-builder
+RUN apk add --no-cache build-base curl openssl-dev xz
+WORKDIR /build/ffprobe
+RUN curl -fsSLo ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz \
+    && echo 'c0649ef9edd4176b90459e92b636be18077ca898f24fe1a8dc60f3c5fd58cf718db9720bbe804c6f6894453e21c0625d706ea37d3523fcb40d61779763d7d965  ffmpeg.tar.xz' | sha512sum -c - \
+    && tar -xf ffmpeg.tar.xz --strip-components=1 \
+    && ./configure --prefix=/out --disable-autodetect --disable-everything \
+        --disable-doc --disable-ffmpeg --disable-ffplay --enable-ffprobe \
+        --disable-x86asm --enable-openssl --enable-network \
+        --enable-protocol=http,https,tcp,tls,crypto \
+        --enable-demuxers --enable-parsers \
+        --enable-decoder=aac,aac_latm,mp3,mp3float,flac,vorbis,opus,alac,ape,wavpack,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
+    && make -j2 ffprobe \
+    && install -Dm755 ffprobe /out/bin/ffprobe \
+    && strip /out/bin/ffprobe \
+    && install -Dm644 COPYING.LGPLv2.1 /out/licenses/COPYING.LGPLv2.1
+
 FROM --platform=$BUILDPLATFORM alpine AS shelf
 # 这里的逻辑是关键：接收标准的 TARGETPLATFORM (如 linux/amd64)
 # 并将其转换为我们定义的别名格式 (如 linux-amd64)
@@ -79,18 +97,23 @@ COPY xiaomusic.py .
 ARG TARGETPLATFORM
 FROM run-${TARGETPLATFORM//\//-} AS runner
 COPY --from=builder /licenses/xiaomusic /licenses/xiaomusic
+COPY --from=ffprobe-builder /out /tmp/ffprobe-build
 
 # 安装运行时依赖（区分Alpine和Debian）
 RUN if [ -f /etc/alpine-release ]; then \
         # Alpine运行时依赖
         apk add --no-cache \
-        nodejs ffmpeg; \
+        nodejs \
+        && install -Dm755 /tmp/ffprobe-build/bin/ffprobe /usr/local/bin/ffprobe; \
     else \
         # Debian运行时依赖
         apt-get update && apt-get install -y --no-install-recommends \
         nodejs ffmpeg \
         && rm -rf /var/lib/apt/lists/*; \
-    fi
+    fi \
+    && mkdir -p /licenses/ffprobe \
+    && cp /tmp/ffprobe-build/licenses/COPYING.LGPLv2.1 /licenses/ffprobe/ \
+    && rm -rf /tmp/ffprobe-build
 
 # 设置工作目录
 WORKDIR /app
