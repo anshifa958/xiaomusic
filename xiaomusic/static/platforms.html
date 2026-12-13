@@ -25,13 +25,13 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 .platform-actions button { padding:7px 9px; }
 .grid button { font-size:13px; margin:3px 5px 0 0; } .status { min-height:20px; font-size:13px; color:#818995; }
 .qr { display:block; width:200px; height:200px; object-fit:contain; margin:16px auto; } .qr[hidden] { display:none; }
-.search { display:flex; gap:10px; margin:22px 0 12px; padding:8px; background:#fff; border:1px solid #e9edf0; border-radius:15px; box-shadow:0 8px 22px rgba(42,51,64,.04); }
+.search { display:flex; gap:10px; margin:10px 0 12px; padding:8px; background:#fff; border:1px solid #e9edf0; border-radius:15px; box-shadow:0 8px 22px rgba(42,51,64,.04); }
 .search select,.search input { border:0; background:transparent; } .search input { flex:1; min-width:0; } .search button { background:#1eaf68; border-color:#1eaf68; color:#fff; padding:10px 24px; }
 #device { margin-bottom:20px; } #results:not(:empty) { background:white; padding:8px 20px; border-radius:16px; margin-bottom:18px; max-height:clamp(120px, 24vh, 220px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#c5d0ca transparent; }
 .search-result-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; } .search-result-heading p { margin:8px 0; } .search-result-heading button { padding:6px 10px; font-size:12px; color:#65716b; } .search-result-heading button[hidden] { display:none; }
 .song { display:flex; align-items:center; gap:14px; border-top:1px solid #f0f2f4; padding:12px 0; }
 .song img { width:54px; height:54px; object-fit:cover; border-radius:10px; background:#f0f2f4; } .song div { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; } .song strong { font-size:14px; } .song small { display:inline-block; margin-top:5px; font-size:12px; }
-.preference { display:block; margin:12px 0 -15px; color:#78808d; font-size:12px; font-weight:600; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden], .playlist-list-view[hidden] { display:none; } .playlist-heading { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #edf0f2; margin-top:20px; padding-top:16px; } .playlist-heading h3 { margin:0; } .playlist-heading button, .detail-header button { font-size:12px; padding:7px 10px; } .playlist-list { margin-top:8px; } .playlist-list .song { gap:8px; } .playlist-list .song img { width:42px; height:42px; } .playlist-list .song button { padding:8px; } .detail-header { display:flex; align-items:flex-start; gap:10px; } .detail-header button { flex:none; margin:0; } .detail-header h3 { margin:3px 0 6px; } .detail-header p { margin:0 0 14px; font-size:12px; }
+.preference { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:8px 0 0; color:#78808d; font-size:12px; font-weight:600; } .preference select { padding:6px 9px; font-size:12px; background:#fff; } .playlist-detail { margin-top:18px; } .playlist-detail[hidden], .playlist-list-view[hidden] { display:none; } .playlist-heading { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #edf0f2; margin-top:20px; padding-top:16px; } .playlist-heading h3 { margin:0; } .playlist-heading button, .detail-header button { font-size:12px; padding:7px 10px; } .playlist-list { margin-top:8px; } .playlist-list .song { gap:8px; } .playlist-list .song img { width:42px; height:42px; } .playlist-list .song button { padding:8px; } .detail-header { display:flex; align-items:flex-start; gap:10px; } .detail-header button { flex:none; margin:0; } .detail-header h3 { margin:3px 0 6px; } .detail-header p { margin:0 0 14px; font-size:12px; }
 .song button { white-space:nowrap; font-size:12px; color:#15965a; background:#edf9f2; border:0; }
 .song .song-actions { display:flex; flex:0 0 auto; gap:7px; align-items:center; overflow:visible; }
 .song .song-actions a { white-space:nowrap; padding:10px 12px; border-radius:10px; background:#edf9f2; color:#15965a; font-size:12px; font-weight:600; text-decoration:none; }
@@ -45,9 +45,9 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline:3px soli
 </style>
 </head>
 <body>
-<label class="preference" for="provider">优先音乐平台(含语音点歌) <span id="preference-status" role="status"></span></label>
+<div class="preference"><label for="voice-provider">优先音乐平台（含语音点歌）</label><select id="voice-provider"><option value="qq">QQ 音乐</option><option value="netease">网易云音乐</option></select><span id="preference-status" role="status"></span></div>
 <div class="search">
-  <select id="provider"><option value="qq">QQ 音乐</option><option value="netease">网易云音乐</option></select>
+  <select id="provider" aria-label="搜索平台"><option value="qq">QQ 音乐</option><option value="netease">网易云音乐</option></select>
   <input id="keyword" placeholder="输入歌曲名或歌手名" onkeydown="if(event.key==='Enter')searchSongs()">
   <button onclick="searchSongs()">搜索</button>
 </div>
@@ -122,26 +122,26 @@ async function logout(provider) {
   try { await api('/api/platform/'+provider+'/logout',{method:'POST'}); await refreshStatus(provider); }
   catch(e) { alert(e.message); }
 }
-const providerSelect=document.getElementById('provider');
+const providerSelect=document.getElementById('voice-provider');
+const searchProviderSelect=document.getElementById('provider');
 const preferenceStatus=document.getElementById('preference-status');
-const searchButton=document.querySelector('.search button');
 let savedProvider='qq';
 async function loadVoicePreference() {
-  providerSelect.disabled=true;searchButton.disabled=true;
+  providerSelect.disabled=true;
   try {
     const data=await api('/api/voice-preference');
     if(!['qq','netease'].includes(data.provider)) throw new Error('平台设置无效');
     savedProvider=data.provider;providerSelect.value=savedProvider;
   } catch(e) { preferenceStatus.textContent='读取设置失败：'+e.message; }
-  finally { providerSelect.disabled=false;searchButton.disabled=false; }
+  finally { providerSelect.disabled=false; }
 }
 providerSelect.addEventListener('change',async()=>{
-  const selected=providerSelect.value;providerSelect.disabled=true;searchButton.disabled=true;preferenceStatus.textContent='保存中…';
+  const selected=providerSelect.value;providerSelect.disabled=true;preferenceStatus.textContent='保存中…';
   try {
     const data=await api('/api/voice-preference',{method:'PUT',body:JSON.stringify({provider:selected})});
     savedProvider=data.provider;providerSelect.value=savedProvider;preferenceStatus.textContent='已保存';
   } catch(e) { providerSelect.value=savedProvider;preferenceStatus.textContent='保存失败：'+e.message; }
-  finally { providerSelect.disabled=false;searchButton.disabled=false; }
+  finally { providerSelect.disabled=false; }
 });
 loadVoicePreference();
 function providerName(provider) { return provider==='qq'?'QQ 音乐':'网易云音乐'; }
@@ -154,20 +154,13 @@ function clearSearch() {
   document.getElementById('clear-search').hidden=true;
 }
 async function searchSongs() {
-  if(providerSelect.disabled) return;
   const keyword=document.getElementById('keyword').value.trim();
   const root=document.getElementById('results'), status=document.getElementById('search-status');
   if(!keyword) return;
   const generation=++searchGeneration;
   document.getElementById('clear-search').hidden=false;
   root.innerHTML=''; status.textContent='正在搜索…';
-  let preferred;
-  try {
-    const data=await api('/api/voice-preference');
-    if(!['qq','netease'].includes(data.provider)) throw new Error('平台设置无效');
-    preferred=data.provider;savedProvider=preferred;providerSelect.value=preferred;
-  } catch(e) { if(generation===searchGeneration) status.textContent='读取默认搜索平台失败：'+e.message;return; }
-  if(generation!==searchGeneration) return;
+  const preferred=searchProviderSelect.value;
   const alternate=preferred==='qq'?'netease':'qq';
   let data=null, used=preferred, errors=0;
   for (const provider of [preferred, alternate]) {
