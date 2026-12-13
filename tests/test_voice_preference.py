@@ -3,10 +3,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
+from xiaomusic.voice_preference import (
+    get_search_provider,
+    get_voice_provider,
+    set_search_provider,
+    set_voice_provider,
+)
 
 
 class VoicePreferenceTests(unittest.TestCase):
+    def test_search_and_voice_preferences_persist_independently(self):
+        with tempfile.TemporaryDirectory() as conf:
+            set_voice_provider(conf, "netease")
+            set_search_provider(conf, "qq")
+            self.assertEqual(get_voice_provider(conf), "netease")
+            self.assertEqual(get_search_provider(conf), "qq")
+            set_search_provider(conf, "netease")
+            set_voice_provider(conf, "qq")
+            self.assertEqual(get_voice_provider(conf), "qq")
+            self.assertEqual(get_search_provider(conf), "netease")
+
     def test_default_and_persisted_setting(self):
         with tempfile.TemporaryDirectory() as conf:
             self.assertEqual(get_voice_provider(conf), "qq")

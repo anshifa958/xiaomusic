@@ -125,7 +125,9 @@ async function logout(provider) {
 const providerSelect=document.getElementById('voice-provider');
 const searchProviderSelect=document.getElementById('provider');
 const preferenceStatus=document.getElementById('preference-status');
+const searchButton=document.querySelector('.search button');
 let savedProvider='qq';
+let savedSearchProvider='qq';
 async function loadVoicePreference() {
   providerSelect.disabled=true;
   try {
@@ -144,6 +146,24 @@ providerSelect.addEventListener('change',async()=>{
   finally { providerSelect.disabled=false; }
 });
 loadVoicePreference();
+async function loadSearchPreference() {
+  searchProviderSelect.disabled=true;searchButton.disabled=true;
+  try {
+    const data=await api('/api/search-preference');
+    if(!['qq','netease'].includes(data.provider)) throw new Error('搜索平台设置无效');
+    savedSearchProvider=data.provider;searchProviderSelect.value=savedSearchProvider;
+  } catch(e) { document.getElementById('search-status').textContent='读取搜索平台失败：'+e.message; }
+  finally { searchProviderSelect.disabled=false;searchButton.disabled=false; }
+}
+searchProviderSelect.addEventListener('change',async()=>{
+  const selected=searchProviderSelect.value;searchProviderSelect.disabled=true;searchButton.disabled=true;
+  try {
+    const data=await api('/api/search-preference',{method:'PUT',body:JSON.stringify({provider:selected})});
+    savedSearchProvider=data.provider;searchProviderSelect.value=savedSearchProvider;
+  } catch(e) {searchProviderSelect.value=savedSearchProvider;document.getElementById('search-status').textContent='保存搜索平台失败：'+e.message;}
+  finally {searchProviderSelect.disabled=false;searchButton.disabled=false;}
+});
+loadSearchPreference();
 function providerName(provider) { return provider==='qq'?'QQ 音乐':'网易云音乐'; }
 let searchGeneration=0;
 function clearSearch() {
@@ -154,6 +174,7 @@ function clearSearch() {
   document.getElementById('clear-search').hidden=true;
 }
 async function searchSongs() {
+  if(searchProviderSelect.disabled) return;
   const keyword=document.getElementById('keyword').value.trim();
   const root=document.getElementById('results'), status=document.getElementById('search-status');
   if(!keyword) return;

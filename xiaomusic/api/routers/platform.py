@@ -9,7 +9,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from xiaomusic.api.dependencies import config, verification, xiaomusic
 from xiaomusic.lx_sources import lx_sources
 from xiaomusic.platform_music import platform_music_service
-from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
+from xiaomusic.voice_preference import (
+    get_search_provider,
+    get_voice_provider,
+    set_search_provider,
+    set_voice_provider,
+)
 
 router = APIRouter(dependencies=[Depends(verification)])
 
@@ -63,6 +68,20 @@ async def update_voice_preference(data: dict):
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"provider": get_voice_provider(config.conf_path)}
+
+
+@router.get("/api/search-preference")
+async def search_preference():
+    return {"provider": get_search_provider(config.conf_path)}
+
+
+@router.put("/api/search-preference")
+async def update_search_preference(data: dict):
+    try:
+        set_search_provider(config.conf_path, data.get("provider", ""))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"provider": get_search_provider(config.conf_path)}
 
 
 @router.get("/api/platform/{provider}/status")
