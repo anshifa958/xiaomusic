@@ -84,11 +84,11 @@ COPY --from=builder /licenses/xiaomusic /licenses/xiaomusic
 RUN if [ -f /etc/alpine-release ]; then \
         # Alpine运行时依赖
         apk add --no-cache \
-        nodejs; \
+        nodejs ffmpeg; \
     else \
         # Debian运行时依赖
         apt-get update && apt-get install -y --no-install-recommends \
-        nodejs \
+        nodejs ffmpeg \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 

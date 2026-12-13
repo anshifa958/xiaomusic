@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from urllib.parse import urlsplit
 
 _BRACKETS = {
     "(": ")",
@@ -26,6 +27,18 @@ _SEPARATORS = re.compile(
     r"\s*(?:[^\w\s]+|_+|\b(?:feat(?:uring)?|ft)\b\.?)\s*",
     re.I,
 )
+
+
+def is_known_preview_url(url):
+    """QQ Music RS02 files are preview clips, not full tracks."""
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        return (
+            host == "qqmusic.qq.com" or host.endswith(".qqmusic.qq.com")
+        ) and parsed.path.rsplit("/", 1)[-1].upper().startswith("RS02")
+    except (TypeError, ValueError):
+        return False
 
 
 def strip_song_brackets(value):

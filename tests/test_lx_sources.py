@@ -200,6 +200,7 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
 
             service._worker = worker
             service.validate_audio = AsyncMock(return_value=True)
+            service.duration_matches = AsyncMock(return_value=True)
             self.assertTrue(service.start_test_all())
             self.assertFalse(service.start_test_all())
             await service._test_task
@@ -301,6 +302,60 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 "https://audio.example/second",
             )
 
+    async def test_duration_filters_a_difference_of_sixty_seconds_or_more(self):
+        service = LXSources()
+        process = unittest.mock.Mock(returncode=0)
+        process.communicate = AsyncMock()
+        process.wait = AsyncMock()
+        with (
+            patch("xiaomusic.lx_sources.shutil.which", return_value="ffprobe"),
+            patch(
+                "xiaomusic.lx_sources.asyncio.create_subprocess_exec",
+                new_callable=AsyncMock,
+                return_value=process,
+            ),
+        ):
+            for actual, expected in (
+                (60, False),
+                (209, False),
+                (210, True),
+                (269.8, True),
+                (329, False),
+            ):
+                process.communicate.return_value = (str(actual).encode(), None)
+                self.assertEqual(
+                    await service.duration_matches(
+                        "https://example.org/a.mp3", "qq", {"duration": 269}
+                    ),
+                    expected,
+                )
+            process.communicate.return_value = (b"269.8", None)
+            self.assertTrue(
+                await service.duration_matches(
+                    "https://example.org/a.mp3", "netease", {"duration": 269000}
+                )
+            )
+
+    async def test_short_source_is_skipped_for_a_full_length_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["preview", "full"]))
+            for name in ("preview", "full"):
+                (service.path / (name + ".js")).write_text(name)
+
+            async def worker(payload):
+                return {"url": "https://audio.example/" + payload["script"]}
+
+            async def matches(url, provider, song):
+                return url.endswith("full")
+
+            service._worker = worker
+            service.validate_audio = AsyncMock(return_value=True)
+            service.duration_matches = matches
+            url = await service.resolve("qq", {"id": "1", "duration": 269})
+            self.assertEqual(url, "https://audio.example/full")
+
     async def test_validation_requires_readable_audio_bytes(self):
         class Content:
             def __init__(self, data):
@@ -394,9 +449,16 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 ]
             }
         )
-        with patch(
-            "xiaomusic.lx_sources.lx_sources.resolve", new_callable=AsyncMock
-        ) as resolve:
+        with (
+            patch(
+                "xiaomusic.lx_sources.lx_sources.resolve", new_callable=AsyncMock
+            ) as resolve,
+            patch(
+                "xiaomusic.lx_sources.lx_sources.duration_matches",
+                new_callable=AsyncMock,
+                return_value=True,
+            ),
+        ):
             result = await service.get_play_url(
                 "netease",
                 "123",
@@ -447,6 +509,11 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 }
             )
         )
+        self.assertIsNone(
+            PlatformMusicService._extract_play_url(
+                "https://ws.stream.qqmusic.qq.com/RS020039MnYb0qxYhV.mp3"
+            )
+        )
 
     async def test_playlist_tracks_choose_fallback_independently(self):
         service = PlatformMusicService()
@@ -472,11 +539,18 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 {"data": []},
             ]
         )
-        with patch(
-            "xiaomusic.lx_sources.lx_sources.resolve",
-            new_callable=AsyncMock,
-            return_value="https://audio.example/lx.mp3",
-        ) as resolve:
+        with (
+            patch(
+                "xiaomusic.lx_sources.lx_sources.resolve",
+                new_callable=AsyncMock,
+                return_value="https://audio.example/lx.mp3",
+            ) as resolve,
+            patch(
+                "xiaomusic.lx_sources.lx_sources.duration_matches",
+                new_callable=AsyncMock,
+                return_value=True,
+            ),
+        ):
             first = await service.get_play_url(
                 "qq", "q1", {"title": "One", "artist": "Artist", "duration": 180}
             )

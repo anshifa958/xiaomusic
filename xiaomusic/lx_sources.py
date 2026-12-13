@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -14,6 +15,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import aiohttp
+
+from xiaomusic.music_matching import is_known_preview_url
 
 LOG = logging.getLogger(__name__)
 UPSTREAM = "https://raw.githubusercontent.com/pdone/lx-music-source/"
@@ -259,6 +262,9 @@ class LXSources:
                                 "成功"
                                 if result.get("url")
                                 and await self.validate_audio(result["url"])
+                                and await self.duration_matches(
+                                    result["url"], provider, song
+                                )
                                 else "未成功"
                             )
                         except Exception:
@@ -478,6 +484,8 @@ class LXSources:
             )
 
     async def validate_audio(self, url):
+        if is_known_preview_url(url):
+            return False
         timeout = aiohttp.ClientTimeout(total=8)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url, headers={"Range": "bytes=0-255"}) as response:
@@ -498,6 +506,58 @@ class LXSources:
                     or (len(data) >= 8 and data[4:8] == b"ftyp")
                     or (len(data) >= 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0)
                 )
+
+    async def duration_matches(self, url, provider, song):
+        try:
+            expected = float((song or {}).get("duration") or 0)
+            if provider == "netease" or expected > 1000:
+                expected /= 1000
+            if not math.isfinite(expected) or expected <= 0:
+                return True
+        except (TypeError, ValueError):
+            return True
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe:
+            LOG.warning("Audio duration check unavailable: ffprobe missing")
+            return False
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                ffprobe,
+                "-v",
+                "error",
+                "-rw_timeout",
+                "6000000",
+                "-protocol_whitelist",
+                "http,https,tcp,tls,crypto",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                url,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(process.communicate(), timeout=8)
+            if process.returncode:
+                return False
+            actual = float(out.decode("ascii").strip())
+            if not math.isfinite(actual) or actual <= 0:
+                return False
+            if abs(actual - expected) >= 60:
+                LOG.info(
+                    "Audio duration mismatch: expected %.1fs, got %.1fs",
+                    expected,
+                    actual,
+                )
+                return False
+            return True
+        except (OSError, ValueError, UnicodeError, asyncio.TimeoutError):
+            return False
+        finally:
+            if process is not None and process.returncode is None:
+                process.kill()
+                await process.wait()
 
     async def resolve(self, provider, song):
         settings = self.settings()
@@ -555,7 +615,11 @@ class LXSources:
                         {"script": script, "provider": provider, "song": song}
                     )
                 ).get("url")
-                if url and await self.validate_audio(url):
+                if (
+                    url
+                    and await self.validate_audio(url)
+                    and await self.duration_matches(url, provider, song)
+                ):
                     self._last_results[name] = "成功"
                     return url
                 self._last_results[name] = "未成功"

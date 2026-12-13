@@ -18,7 +18,7 @@ from urllib.parse import quote, urljoin
 import aiohttp
 import qrcode
 
-from xiaomusic.music_matching import artists_match
+from xiaomusic.music_matching import artists_match, is_known_preview_url
 
 
 class PlatformMusicService:
@@ -140,7 +140,12 @@ class PlatformMusicService:
     def _extract_play_url(value):
         """Extract a plain HTTP(S) URL from known upstream response shapes."""
         if isinstance(value, str):
-            return value if value.startswith(("http://", "https://")) else None
+            return (
+                value
+                if value.startswith(("http://", "https://"))
+                and not is_known_preview_url(value)
+                else None
+            )
         if isinstance(value, list):
             for item in value:
                 found = PlatformMusicService._extract_play_url(item)
@@ -516,12 +521,16 @@ class PlatformMusicService:
         return songs
 
     async def get_play_url(self, provider, song_id, song=None):
+        from xiaomusic.lx_sources import lx_sources
+
         try:
-            return await self._get_platform_play_url(provider, song_id)
+            url = await self._get_platform_play_url(provider, song_id)
+            if not await lx_sources.duration_matches(url, provider, song):
+                raise RuntimeError("音频时长与歌曲不符或无法验证")
+            return url
         except Exception as original:
             if provider not in self.PROVIDERS or not song_id:
                 raise
-            from xiaomusic.lx_sources import lx_sources
 
             details = dict(song or {})
             details["id"] = song_id
@@ -546,9 +555,13 @@ class PlatformMusicService:
                     ]
                     if len(candidates) == 1:
                         alternate_song = candidates[0]
-                        return await self._get_platform_play_url(
+                        url = await self._get_platform_play_url(
                             alternate, alternate_song["id"]
                         )
+                        if await lx_sources.duration_matches(
+                            url, alternate, alternate_song
+                        ):
+                            return url
                 except Exception:
                     pass
             try:
