@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from functools import lru_cache
@@ -34,8 +35,11 @@ class LXSources:
         self._lock = asyncio.Lock()
 
     async def _worker(self, payload, timeout=22):
+        node = shutil.which("node")
+        if not node:
+            raise RuntimeError("Node.js is not available")
         command = [
-            "node",
+            node,
             "--permission",
             *node_network_flag(),
             f"--allow-fs-read={WORKER}",
