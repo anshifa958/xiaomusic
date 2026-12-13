@@ -232,10 +232,10 @@ class LXSources:
                             "wy",
                             "netease",
                             {
-                                "id": "1901371647",
+                                "id": "1330348068",
                                 "title": "起风了",
-                                "artist": "买辣椒也用券",
-                                "duration": 325000,
+                                "artist": "冯沁苑(买辣椒也用券)",
+                                "duration": 325868,
                             },
                         ),
                         (
