@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import tempfile
 import unittest
@@ -116,6 +117,51 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await service.resolve("qq", {"id": "1"}))
             with self.assertRaises(ValueError):
                 service.save_settings({"enabled": "false"})
+
+    async def test_playback_orders_by_current_platform_and_fresh_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            names = [
+                "failed",
+                "old",
+                "changed",
+                "untested",
+                "qq",
+                "netease",
+                "disabled",
+            ]
+            (service.path / "active.json").write_text(json.dumps(names))
+            now = datetime.now(timezone.utc)
+            results = {}
+            for name in names:
+                (service.path / (name + ".js")).write_text(name)
+                results[name] = {
+                    "script_sha256": hashlib.sha256(name.encode()).hexdigest(),
+                    "checked_at": now.isoformat(),
+                    "platforms": {"QQ音乐": "未成功", "网易云": "未成功"},
+                }
+            results["qq"]["platforms"]["QQ音乐"] = "成功"
+            results["netease"]["platforms"]["网易云"] = "成功"
+            results["old"]["checked_at"] = (now - timedelta(days=2)).isoformat()
+            results["changed"]["script_sha256"] = "outdated"
+            del results["untested"]
+            (service.path / "test-results.json").write_text(json.dumps(results))
+            service.save_settings({"disabled_sources": ["disabled"]})
+            service._worker = AsyncMock(return_value={})
+            for provider, expected in (
+                ("qq", ["qq", "old", "changed", "untested", "failed", "netease"]),
+                ("netease", ["netease", "old", "changed", "untested", "failed", "qq"]),
+            ):
+                service._worker.reset_mock()
+                self.assertIsNone(await service.resolve(provider, {"id": "1"}))
+                self.assertEqual(
+                    [
+                        call.args[0]["script"]
+                        for call in service._worker.await_args_list
+                    ],
+                    expected,
+                )
 
     async def test_failed_refresh_keeps_previous_report_and_shows_error(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -509,7 +509,41 @@ class LXSources:
             return None
         if not isinstance(names, list):
             return None
-        names = [name for name in names if name not in settings["disabled_sources"]]
+        names = [
+            name
+            for name in names
+            if isinstance(name, str)
+            and re.fullmatch(r"[a-z0-9_-]+", name)
+            and name not in settings["disabled_sources"]
+        ]
+        tests = self._read_tests()
+        label = {"qq": "QQ音乐", "netease": "网易云"}.get(provider)
+        now = datetime.now(timezone.utc)
+
+        def rank(name):
+            result = tests.get(name)
+            if not label or not isinstance(result, dict):
+                return 1
+            try:
+                checked = datetime.fromisoformat(result["checked_at"])
+                if checked.tzinfo is None or not timedelta(
+                    0
+                ) <= now - checked <= timedelta(days=1):
+                    return 1
+                digest = hashlib.sha256(
+                    (self.path / (name + ".js")).read_bytes()
+                ).hexdigest()
+                if result.get("script_sha256") != digest:
+                    return 1
+            except (OSError, KeyError, TypeError, ValueError):
+                return 1
+            platforms = result.get("platforms")
+            value = platforms.get(label) if isinstance(platforms, dict) else None
+            return 0 if value == "成功" else 2 if value in ("未成功", "不支持") else 1
+
+        groups = [[], [], []]
+        for name in names:
+            groups[rank(name)].append(name)
 
         async def attempt(name):
             if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_-]+", name):
@@ -532,22 +566,23 @@ class LXSources:
                 return None
 
         # Bounded parallelism and a finite overall deadline keep playback responsive.
-        for pos in range(0, len(names), 3):
-            tasks = [
-                asyncio.create_task(attempt(name)) for name in names[pos : pos + 3]
-            ]
-            try:
-                for future in asyncio.as_completed(tasks, timeout=20):
-                    url = await future
-                    if url:
-                        return url
-            except asyncio.TimeoutError:
-                pass
-            finally:
-                for task in tasks:
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+        for group in groups:
+            for pos in range(0, len(group), 3):
+                tasks = [
+                    asyncio.create_task(attempt(name)) for name in group[pos : pos + 3]
+                ]
+                try:
+                    for future in asyncio.as_completed(tasks, timeout=20):
+                        url = await future
+                        if url:
+                            return url
+                except asyncio.TimeoutError:
+                    pass
+                finally:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
         return None
 
 
