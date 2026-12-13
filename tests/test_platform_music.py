@@ -46,6 +46,7 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
 
             def request(self, *args, **kwargs):
                 self.sent = kwargs["headers"]
+                self.params = kwargs["params"]
                 return Response()
 
         session = Session()
@@ -55,6 +56,12 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
             await service._request("qq", "/user/playlist")
         self.assertNotIn("Cookie", session.sent)
         self.assertNotIn("X-QQ-Session", session.sent)
+        service._save_auth.assert_not_called()
+        with patch(
+            "xiaomusic.platform_music.aiohttp.ClientSession", return_value=session
+        ):
+            await service._request("netease", "/user/playlist")
+        self.assertNotIn("cookie", session.params)
         service._save_auth.assert_not_called()
 
     async def test_qq_search_retries_anonymously_on_api_error(self):
@@ -123,6 +130,7 @@ class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"][0]["id"], "123")
         self.assertEqual(result["data"][0]["artist"], "测试歌手")
         self.assertEqual(result["data"][0]["cover"], "https://img.example/1.jpg")
+        self.assertEqual(service._request.await_args.kwargs, {"use_auth": False})
 
     async def test_qq_play_url_nested_response(self):
         service = PlatformMusicService()

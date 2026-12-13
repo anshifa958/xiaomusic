@@ -70,7 +70,7 @@ class PlatformMusicService:
         params = dict(params or {})
         auth = self._load_auth(provider) if use_auth else {}
         if (
-            provider == "qq"
+            provider in self.PROVIDERS
             and auth
             and not endpoint.startswith("/login/")
             and endpoint != "/logout"
@@ -381,11 +381,15 @@ class PlatformMusicService:
                 )
         else:
             offset = max(page - 1, 0) * limit
-            payload = await self._request(
-                provider,
-                "/cloudsearch",
-                {"keywords": keyword, "type": 1, "limit": limit, "offset": offset},
-            )
+            params = {"keywords": keyword, "type": 1, "limit": limit, "offset": offset}
+            try:
+                payload = await self._request(
+                    provider, "/cloudsearch", params, use_auth=False
+                )
+            except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError):
+                payload = await self._request(
+                    provider, "/cloudsearch", params, use_auth=False
+                )
             data = self._data(payload)
             result = data.get("result", data) if isinstance(data, dict) else {}
             raw_songs = result.get("songs", []) if isinstance(result, dict) else []
