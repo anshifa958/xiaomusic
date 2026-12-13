@@ -9,12 +9,16 @@ import base64
 import io
 import json
 import os
+import re
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import quote, urljoin
 
 import aiohttp
 import qrcode
+
+from xiaomusic.music_matching import artists_match
 
 
 class PlatformMusicService:
@@ -123,6 +127,15 @@ class PlatformMusicService:
                     return found
             return None
         if isinstance(value, dict):
+            source = value.get("source")
+            trial = value.get("freeTimeTrialPrivilege")
+            if (
+                value.get("preview") is True
+                or value.get("freeTrialInfo")
+                or (isinstance(source, dict) and source.get("kind") == "preview")
+                or (isinstance(trial, dict) and trial.get("resConsumable"))
+            ):
+                return None
             for key in ("url", "playUrl", "play_url", "songUrl", "song_url"):
                 if key in value:
                     found = PlatformMusicService._extract_play_url(value[key])
@@ -451,7 +464,84 @@ class PlatformMusicService:
             raise RuntimeError("网易云未返回每日推荐，请确认账号已登录")
         return songs
 
-    async def get_play_url(self, provider, song_id):
+    async def get_play_url(self, provider, song_id, song=None):
+        try:
+            return await self._get_platform_play_url(provider, song_id)
+        except Exception as original:
+            if provider not in self.PROVIDERS or not song_id:
+                raise
+            from xiaomusic.lx_sources import lx_sources
+
+            details = dict(song or {})
+            details["id"] = song_id
+            if not details.get("title") or not details.get("artist"):
+                try:
+                    details.update(await self.song_detail(provider, song_id))
+                except Exception:
+                    pass
+            alternate = "netease" if provider == "qq" else "qq"
+            alternate_song = None
+            title = str(details.get("title") or "").strip()
+            artist = str(details.get("artist") or "").strip()
+            if title and artist:
+                try:
+                    results = await self.search(
+                        alternate, f"{title} {artist}", page=1, limit=20
+                    )
+                    candidates = [
+                        s
+                        for s in results.get("data", [])
+                        if self._same_song(details, provider, s, alternate)
+                    ]
+                    if len(candidates) == 1:
+                        alternate_song = candidates[0]
+                        return await self._get_platform_play_url(
+                            alternate, alternate_song["id"]
+                        )
+                except Exception:
+                    pass
+            try:
+                url = await lx_sources.resolve(provider, details)
+            except Exception:
+                url = None
+            if url:
+                return url
+            if alternate_song:
+                try:
+                    url = await lx_sources.resolve(alternate, alternate_song)
+                except Exception:
+                    url = None
+                if url:
+                    return url
+            raise original
+
+    @staticmethod
+    def _same_song(original, original_provider, candidate, candidate_provider):
+        def title_key(value):
+            return re.sub(
+                r"\s+", "", unicodedata.normalize("NFKC", str(value or "")).casefold()
+            )
+
+        if not candidate.get("id") or not title_key(original.get("title")):
+            return False
+        if title_key(original.get("title")) != title_key(candidate.get("title")):
+            return False
+        if not artists_match(
+            original.get("artist"), candidate.get("artist"), partial=False
+        ):
+            return False
+        try:
+            left = float(original.get("duration") or 0)
+            right = float(candidate.get("duration") or 0)
+            if original_provider == "netease" or left > 1000:
+                left /= 1000
+            if candidate_provider == "netease" or right > 1000:
+                right /= 1000
+            return not (left and right) or abs(left - right) <= 8
+        except (TypeError, ValueError):
+            return False
+
+    async def _get_platform_play_url(self, provider, song_id):
         if not song_id:
             raise ValueError("缺少歌曲 ID")
         if provider == "qq":

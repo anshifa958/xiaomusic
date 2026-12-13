@@ -54,9 +54,11 @@ async def online_stream(token: str, index: int):
         raise HTTPException(status_code=404, detail="播放链接已失效")
     try:
         url = await platform_music_service.get_play_url(
-            queue["provider"], queue["songs"][index]["id"]
+            queue["provider"], queue["songs"][index]["id"], queue["songs"][index]
         )
-        if queue["provider"] == "qq":
+        if queue["provider"] == "qq" or (urlparse(url).hostname or "").endswith(
+            ".qq.com"
+        ):
             url = xiaomusic.music_library._get_proxy_url(url, is_radio=False)
         return RedirectResponse(
             url, status_code=302, headers={"Cache-Control": "no-store"}

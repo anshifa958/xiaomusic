@@ -1,0 +1,235 @@
+import json
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from xiaomusic.lx_sources import LXSources
+from xiaomusic.platform_music import PlatformMusicService
+
+SCRIPT = """
+lx.on(lx.EVENT_NAMES.request, e => {
+  if (e.source !== 'wy' || e.info.musicInfo.id !== '123') throw Error('bad request');
+  return 'https://audio.example/test.mp3';
+});
+lx.send(lx.EVENT_NAMES.inited, { status: true, sources: { wy: { qualitys: ['128k'] } } });
+"""
+
+
+class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_refresh_filters_health_and_preserves_old_file_on_failure(self):
+        class Content:
+            async def iter_chunked(self, size):
+                yield SCRIPT.encode()
+
+        class Response:
+            def __init__(self, url):
+                self.url = url
+                self.content = Content()
+
+            async def __aenter__(self):
+                if "/old/" in self.url:
+                    raise OSError("network down")
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def raise_for_status(self):
+                pass
+
+            async def json(self, **_):
+                return {"sources": {"new": "可用", "old": "可用", "dead": "失效"}}
+
+        class Session:
+            def __init__(self, **_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def get(self, url):
+                return Response(url)
+
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "old.js").write_text("old valid version", encoding="utf-8")
+            service._worker = AsyncMock(return_value={"ok": True})
+            with patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session):
+                await service.refresh()
+            self.assertEqual(
+                json.loads((service.path / "active.json").read_text()), ["new", "old"]
+            )
+            self.assertEqual((service.path / "old.js").read_text(), "old valid version")
+            self.assertFalse((service.path / "dead.js").exists())
+
+    async def test_worker_initializes_and_resolves(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            inspected = await service._worker({"script": SCRIPT, "inspect": True})
+            self.assertEqual(inspected["sources"], ["wy"])
+            result = await service._worker(
+                {"script": SCRIPT, "provider": "netease", "song": {"id": "123"}}
+            )
+            self.assertEqual(result["url"], "https://audio.example/test.mp3")
+
+    async def test_bad_source_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(
+                json.dumps(["broken", "working"]), encoding="utf-8"
+            )
+            (service.path / "broken.js").write_text(
+                "throw Error('broken')", encoding="utf-8"
+            )
+            (service.path / "working.js").write_text(SCRIPT, encoding="utf-8")
+            result = await service.resolve("netease", {"id": "123"})
+            self.assertEqual(result, "https://audio.example/test.mp3")
+
+    async def test_official_failure_falls_back_to_lx(self):
+        service = PlatformMusicService()
+        service._get_platform_play_url = AsyncMock(
+            side_effect=RuntimeError("not available")
+        )
+        service.song_detail = AsyncMock(side_effect=RuntimeError("not available"))
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.resolve",
+            new_callable=AsyncMock,
+            return_value="https://audio.example/test.mp3",
+        ) as resolve:
+            result = await service.get_play_url("netease", "123", {"title": "Example"})
+        self.assertEqual(result, "https://audio.example/test.mp3")
+        resolve.assert_awaited_once_with("netease", {"id": "123", "title": "Example"})
+
+    async def test_no_lx_source_preserves_original_error(self):
+        service = PlatformMusicService()
+        service._get_platform_play_url = AsyncMock(
+            side_effect=RuntimeError("not available")
+        )
+        service.song_detail = AsyncMock(side_effect=RuntimeError("not available"))
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.resolve",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "not available"):
+                await service.get_play_url("qq", "123")
+
+    async def test_alternate_platform_precedes_lx(self):
+        service = PlatformMusicService()
+        service._get_platform_play_url = AsyncMock(
+            side_effect=[
+                RuntimeError("not available"),
+                "https://audio.example/other.mp3",
+            ]
+        )
+        service.search = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "qq123",
+                        "title": "Example",
+                        "artist": "Artist",
+                        "duration": 180,
+                    }
+                ]
+            }
+        )
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.resolve", new_callable=AsyncMock
+        ) as resolve:
+            result = await service.get_play_url(
+                "netease",
+                "123",
+                {"title": "Example", "artist": "Artist", "duration": 180000},
+            )
+        self.assertEqual(result, "https://audio.example/other.mp3")
+        resolve.assert_not_awaited()
+        self.assertEqual(
+            service._get_platform_play_url.await_args_list[1].args, ("qq", "qq123")
+        )
+
+    async def test_different_version_is_not_selected(self):
+        service = PlatformMusicService()
+        service._get_platform_play_url = AsyncMock(
+            side_effect=RuntimeError("not available")
+        )
+        service.search = AsyncMock(
+            return_value={
+                "data": [
+                    {
+                        "id": "qq123",
+                        "title": "Example (Live)",
+                        "artist": "Artist",
+                        "duration": 180,
+                    }
+                ]
+            }
+        )
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.resolve",
+            new_callable=AsyncMock,
+            return_value="https://audio.example/lx.mp3",
+        ):
+            result = await service.get_play_url(
+                "netease",
+                "123",
+                {"title": "Example", "artist": "Artist", "duration": 180000},
+            )
+        self.assertEqual(result, "https://audio.example/lx.mp3")
+        self.assertEqual(service._get_platform_play_url.await_count, 1)
+
+    def test_preview_is_not_treated_as_full_track(self):
+        self.assertIsNone(
+            PlatformMusicService._extract_play_url(
+                {
+                    "url": "https://audio.example/preview.mp3",
+                    "freeTrialInfo": {"start": 0},
+                }
+            )
+        )
+
+    async def test_playlist_tracks_choose_fallback_independently(self):
+        service = PlatformMusicService()
+
+        async def official(provider, song_id):
+            if provider == "netease" and song_id == "n1":
+                return "https://audio.example/netease.mp3"
+            raise RuntimeError("not available")
+
+        service._get_platform_play_url = AsyncMock(side_effect=official)
+        service.search = AsyncMock(
+            side_effect=[
+                {
+                    "data": [
+                        {
+                            "id": "n1",
+                            "title": "One",
+                            "artist": "Artist",
+                            "duration": 180000,
+                        }
+                    ]
+                },
+                {"data": []},
+            ]
+        )
+        with patch(
+            "xiaomusic.lx_sources.lx_sources.resolve",
+            new_callable=AsyncMock,
+            return_value="https://audio.example/lx.mp3",
+        ) as resolve:
+            first = await service.get_play_url(
+                "qq", "q1", {"title": "One", "artist": "Artist", "duration": 180}
+            )
+            second = await service.get_play_url(
+                "qq", "q2", {"title": "Two", "artist": "Artist", "duration": 200}
+            )
+        self.assertEqual(first, "https://audio.example/netease.mp3")
+        self.assertEqual(second, "https://audio.example/lx.mp3")
+        resolve.assert_awaited_once_with(
+            "qq", {"id": "q2", "title": "Two", "artist": "Artist", "duration": 200}
+        )

@@ -3,6 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -26,14 +27,22 @@ from xiaomusic.api.dependencies import _state
 async def app_lifespan(app):
     """应用生命周期管理"""
     task = None
+    lx_task = None
     if _state.is_initialized():
         task = asyncio.create_task(_state._xiaomusic.run_forever())
+        from xiaomusic.lx_sources import lx_sources
+
+        lx_sources.path = Path(_state._xiaomusic.config.conf_path) / "lx_sources"
+        lx_task = asyncio.create_task(lx_sources.run_daily())
     try:
         yield
     except asyncio.CancelledError:
         # 正常关闭时的取消，不需要记录
         pass
     finally:
+        if lx_task is not None:
+            lx_task.cancel()
+            await asyncio.gather(lx_task, return_exceptions=True)
         # 关闭时取消后台任务
         if task is not None and not task.done():
             task.cancel()

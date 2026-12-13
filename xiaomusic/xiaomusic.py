@@ -560,7 +560,9 @@ class XiaoMusic:
             base = f"{self.config.hostname}:{self.config.public_port}"
             _, native_queue = await asyncio.gather(
                 platform_music_service.get_play_url(
-                    queue["provider"], queue["songs"][start_index]["id"]
+                    queue["provider"],
+                    queue["songs"][start_index]["id"],
+                    queue["songs"][start_index],
                 ),
                 build_native_queue(
                     queue["songs"],
@@ -686,6 +688,8 @@ class XiaoMusic:
             queue["transitioning"] = False
 
     async def _platform_play_queue_item_impl(self, did, queue):
+        from urllib.parse import urlsplit
+
         songs = queue["songs"]
         while queue["index"] < len(songs):
             song = songs[queue["index"]]
@@ -706,9 +710,11 @@ class XiaoMusic:
                     except Exception as exc:
                         self.log.warning("获取在线歌曲详情失败：%s", exc)
                 url = await platform_music_service.get_play_url(
-                    queue["provider"], song["id"]
+                    queue["provider"], song["id"], song
                 )
-                if queue["provider"] == "qq":
+                if queue["provider"] == "qq" or (urlsplit(url).hostname or "").endswith(
+                    ".qq.com"
+                ):
                     url = self.music_library._get_proxy_url(url, is_radio=False)
                 title = str(song.get("title") or "").strip()
                 artist = str(song.get("artist") or "").strip()
