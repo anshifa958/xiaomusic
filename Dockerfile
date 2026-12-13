@@ -21,7 +21,8 @@ RUN curl -fsSLo ffmpeg.tar.xz https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz \
         --disable-doc --disable-ffplay --enable-ffmpeg --enable-ffprobe \
         --disable-x86asm --enable-openssl --enable-libmp3lame --enable-network \
         --enable-protocol=http,https,tcp,tls,crypto,pipe \
-        --enable-demuxers --enable-parsers \
+        --enable-demuxer=mp3,mov,flac,ogg,wav,aac,ape,wv,asf,matroska,mpegts \
+        --enable-parser=aac,aac_latm,mpegaudio,flac,opus,vorbis \
         --enable-decoder=aac,aac_latm,mp3,mp3float,flac,vorbis,opus,alac,ape,wavpack,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
         --enable-encoder=aac,flac,libmp3lame,pcm_s16le \
         --enable-muxer=mp3,adts,flac,wav,ipod \
