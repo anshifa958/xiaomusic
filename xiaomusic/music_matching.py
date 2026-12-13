@@ -65,12 +65,21 @@ def artists_match(expected, actual, *, partial=True):
     return len(left & right) * 2 >= len(left) if partial else left == right
 
 
-def voice_song_matches(keyword, songs):
-    """Honor an explicit singer's song; also allow titles containing 的."""
+def voice_song_parts(keyword):
     singer, separator, title = keyword.partition("的")
     singer, title = singer.strip(), title.strip()
     if not separator or not singer or not title:
+        return None
+    singer = re.sub(r"(?:演唱|唱过|唱)$", "", singer).strip()
+    return (singer, title) if singer else None
+
+
+def voice_song_matches(keyword, songs):
+    """Honor an explicit singer's song; also allow titles containing 的."""
+    parts = voice_song_parts(keyword)
+    if not parts:
         return songs
+    singer, title = parts
     matching = [
         song
         for song in songs

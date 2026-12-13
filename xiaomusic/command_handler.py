@@ -74,13 +74,13 @@ class CommandHandler:
         """Extract a song query from a natural voice-play request."""
         text = re.sub(r"^小爱同学[，,。\s]*", "", str(query or "").strip())
         match = re.match(
-            r"^(?:请)?(?:播放|放一下|放一首|放首|来一首|我想听|我要听)\s*(.+?)\s*[。！!？?，,]*$",
+            r"^(?:请)?(?:给我)?(?:播放|放一下|放一首|放首|来一首|来首|我想听|我要听|想听)\s*(.+?)\s*[。！!？?，,]*$",
             text,
         )
         if not match:
             return None
         keyword = match.group(1).strip()
-        for prefix in ("歌曲", "音乐"):
+        for prefix in ("一首", "歌曲", "音乐"):
             if keyword.startswith(prefix) and len(keyword) > len(prefix):
                 keyword = keyword[len(prefix) :].strip()
                 break

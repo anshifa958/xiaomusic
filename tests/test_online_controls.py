@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from xiaomusic.music_matching import voice_song_matches
+from xiaomusic.music_matching import voice_song_matches, voice_song_parts
 from xiaomusic.native_queue import build_native_queue
 from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
 
@@ -90,6 +90,7 @@ ns = {
     "platform_music_service": service,
     "build_native_queue": build_native_queue,
     "voice_song_matches": voice_song_matches,
+    "voice_song_parts": voice_song_parts,
     "json": json,
     "os": os,
     "get_voice_provider": get_voice_provider,
@@ -224,6 +225,25 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         result = await self.p.platform_voice_play("d", "周杰伦的晴天")
         self.assertFalse(result["success"])
         self.p.platform_play_songs.assert_not_awaited()
+
+    async def test_voice_phrasings_match_the_requested_singer(self):
+        correct = {"id": "2", "title": "晴天", "artist": "周杰伦"}
+        wrong = {"id": "1", "title": "晴天", "artist": "清柚"}
+        for phrase in (
+            "播放周杰伦的晴天",
+            "播放周杰伦唱的晴天",
+            "我想听周杰伦的晴天",
+            "我想听周杰伦唱的晴天",
+            "我想听周杰伦演唱的晴天",
+            "我想听一首周杰伦唱的晴天",
+            "给我放一首周杰伦的晴天",
+        ):
+            with self.subTest(phrase=phrase):
+                keyword = Parser.extract_platform_voice_play_keyword(phrase)
+                service.search = AsyncMock(return_value={"data": [wrong, correct]})
+                self.p.platform_play_songs = AsyncMock(return_value={"success": True})
+                result = await self.p.platform_voice_play("d", keyword)
+                self.assertEqual(result["song"], correct)
 
     async def test_selected_song_starts_full_native_playlist(self):
         del self.p._platform_start_native_queue
