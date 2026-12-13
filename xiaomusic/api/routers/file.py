@@ -189,7 +189,7 @@ def _is_bili_cdn(netloc: str) -> bool:
     return any(host == s or host.endswith("." + s) for s in _BILI_CDN_SUFFIXES)
 
 
-async def _proxy_handler(urlb64: str, is_radio: bool):
+async def _proxy_handler(urlb64: str, is_radio: bool, request: Request):
     """代理处理核心逻辑
 
     Args:
@@ -253,7 +253,12 @@ async def _proxy_handler(urlb64: str, is_radio: bool):
             "sec-fetch-user": "?1",
             "upgrade-insecure-requests": "1",
             "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+            "accept-encoding": "identity",
         }
+        if not is_radio and request.headers.get("range"):
+            headers["range"] = request.headers["range"]
+        if not is_radio and request.headers.get("if-range"):
+            headers["if-range"] = request.headers["if-range"]
         if parsed_url.netloc == config.get_self_netloc():
             headers["Authorization"] = config.get_basic_auth()
         # bilibili CDN 防盗链需要 Referer（精确匹配，避免误伤其他插件）
@@ -393,10 +398,21 @@ async def _proxy_handler(urlb64: str, is_radio: bool):
                 )
                 await close_session()
 
+        response_headers = {"Content-Disposition": f'inline; filename="{filename}"'}
+        for header in (
+            "Content-Length",
+            "Content-Range",
+            "Accept-Ranges",
+            "ETag",
+            "Last-Modified",
+        ):
+            if resp.headers.get(header):
+                response_headers[header] = resp.headers[header]
         return StreamingResponse(
             stream_generator(),
+            status_code=resp.status,
             media_type=resp.headers.get("Content-Type", "audio/mpeg"),
-            headers={"Content-Disposition": f'inline; filename="{filename}"'},
+            headers=response_headers,
             background=BackgroundTask(close_session),
         )
 
@@ -415,7 +431,9 @@ async def _proxy_handler(urlb64: str, is_radio: bool):
 
 
 @router.get("/proxy/{type}", summary="类型化代理接口")
-async def proxy_with_type(type: str, urlb64: str = "", token: str = ""):
+async def proxy_with_type(
+    request: Request, type: str, urlb64: str = "", token: str = ""
+):
     """支持路径参数的代理接口
 
     Args:
@@ -438,14 +456,14 @@ async def proxy_with_type(type: str, urlb64: str = "", token: str = ""):
 
         urlb64 = _b64.b64encode(real_url.encode("utf-8")).decode("utf-8")
 
-    return await _proxy_handler(urlb64, is_radio=is_radio)
+    return await _proxy_handler(urlb64, is_radio=is_radio, request=request)
 
 
 @router.get("/proxy", summary="基于正常下载逻辑的代理接口")
-async def proxy(urlb64: str):
+async def proxy(request: Request, urlb64: str):
     """代理接口（向后兼容）
 
     Args:
         urlb64: Base64编码的URL
     """
-    return await _proxy_handler(urlb64, is_radio=False)
+    return await _proxy_handler(urlb64, is_radio=False, request=request)
