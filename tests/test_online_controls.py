@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from xiaomusic.music_matching import voice_song_matches
 from xiaomusic.native_queue import build_native_queue
 from xiaomusic.voice_preference import get_voice_provider, set_voice_provider
 
@@ -88,6 +89,7 @@ ns = {
     "math": math,
     "platform_music_service": service,
     "build_native_queue": build_native_queue,
+    "voice_song_matches": voice_song_matches,
     "json": json,
     "os": os,
     "get_voice_provider": get_voice_provider,
@@ -200,6 +202,28 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
             [c.args[0] for c in service.search.await_args_list], ["netease", "qq"]
         )
         self.assertEqual(result["provider"], "qq")
+
+    async def test_voice_song_with_artist_skips_wrong_singer_and_changes_platform(self):
+        set_voice_provider(self.mode_dir.name, "netease")
+        wrong = {"id": "1", "title": "晴天", "artist": "清柚"}
+        correct = {"id": "2", "title": "晴天", "artist": "周杰伦"}
+        service.search = AsyncMock(
+            side_effect=[{"data": [wrong]}, {"data": [wrong]}, {"data": [correct]}]
+        )
+        self.p.platform_play_songs = AsyncMock(return_value={"success": True})
+        result = await self.p.platform_voice_play("d", "周杰伦的晴天")
+        self.assertEqual(result["provider"], "qq")
+        self.assertEqual(result["song"], correct)
+        self.p.platform_play_songs.assert_awaited_once_with("d", "qq", [correct])
+
+    async def test_voice_song_with_artist_does_not_play_wrong_singer(self):
+        wrong = {"id": "1", "title": "晴天", "artist": "清柚"}
+        service.search = AsyncMock(return_value={"data": [wrong]})
+        self.p.platform_play_songs = AsyncMock()
+        self.p.handle_fatal_error = AsyncMock(return_value={"success": False})
+        result = await self.p.platform_voice_play("d", "周杰伦的晴天")
+        self.assertFalse(result["success"])
+        self.p.platform_play_songs.assert_not_awaited()
 
     async def test_selected_song_starts_full_native_playlist(self):
         del self.p._platform_start_native_queue

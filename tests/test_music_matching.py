@@ -1,9 +1,18 @@
 import unittest
 
-from xiaomusic.music_matching import artist_names, artists_match, song_key
+from xiaomusic.music_matching import (
+    artist_names,
+    artists_match,
+    song_key,
+    voice_song_matches,
+)
 
 
 class MusicMatchingTests(unittest.TestCase):
+    def test_voice_song_with_de_in_title_is_not_treated_as_singer(self):
+        song = {"title": "爱你的心", "artist": "某歌手"}
+        self.assertEqual(voice_song_matches("爱你的心", [song]), [song])
+
     def test_remove_balanced_brackets_anywhere_in_title(self):
         self.assertEqual(song_key("歌名【翻唱（现场）】 (Remix)"), "歌名")
         self.assertEqual(song_key("前[附注]后《译名》"), "前后")

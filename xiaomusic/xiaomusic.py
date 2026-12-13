@@ -28,6 +28,7 @@ from xiaomusic.crontab import Crontab
 from xiaomusic.device_manager import DeviceManager
 from xiaomusic.events import CONFIG_CHANGED, DEVICE_CONFIG_CHANGED, EventBus
 from xiaomusic.music_library import MusicLibrary
+from xiaomusic.music_matching import voice_song_matches
 from xiaomusic.native_queue import build_native_queue, get_playlist_tracks
 from xiaomusic.online_music import OnlineMusicService
 from xiaomusic.platform_music import platform_music_service
@@ -1363,6 +1364,16 @@ class XiaoMusic:
                     provider, keyword, page=1, limit=10
                 )
                 songs = result.get("data", []) if isinstance(result, dict) else []
+                songs = voice_song_matches(keyword, songs)
+                singer, separator, title = keyword.partition("的")
+                if not songs and separator and singer.strip() and title.strip():
+                    result = await platform_music_service.search(
+                        provider, f"{singer.strip()} {title.strip()}", page=1, limit=20
+                    )
+                    songs = voice_song_matches(
+                        keyword,
+                        result.get("data", []) if isinstance(result, dict) else [],
+                    )
                 if not songs:
                     self.log.info("%s 未搜索到歌曲：%s", provider, keyword)
                     continue

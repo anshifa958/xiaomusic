@@ -63,3 +63,20 @@ def artists_match(expected, actual, *, partial=True):
     if not left:
         return False
     return len(left & right) * 2 >= len(left) if partial else left == right
+
+
+def voice_song_matches(keyword, songs):
+    """Honor an explicit singer's song; also allow titles containing 的."""
+    singer, separator, title = keyword.partition("的")
+    singer, title = singer.strip(), title.strip()
+    if not separator or not singer or not title:
+        return songs
+    matching = [
+        song
+        for song in songs
+        if song_key(song.get("title")) == song_key(title)
+        and artists_match(singer, song.get("artist"), partial=False)
+    ]
+    if matching:
+        return matching
+    return [song for song in songs if song_key(song.get("title")) == song_key(keyword)]
