@@ -160,19 +160,17 @@ async function searchSongs() {
   const generation=++searchGeneration;
   document.getElementById('clear-search').hidden=false;
   root.innerHTML=''; status.textContent='正在搜索…';
-  const preferred=searchProviderSelect.value;
-  const alternate=preferred==='qq'?'netease':'qq';
-  let data=null, used=preferred, errors=0;
-  for (const provider of [preferred, alternate]) {
-    try {
-      const result=await api('/api/platform/'+provider+'/search?keyword='+encodeURIComponent(keyword));
-      if(generation!==searchGeneration) return;
-      if(result.data?.length){data=result;used=provider;break;}
-    } catch (_) { errors++; }
+  const used=searchProviderSelect.value;
+  let data;
+  try {
+    data=await api('/api/platform/'+used+'/search?keyword='+encodeURIComponent(keyword));
+  } catch (_) {
+    if(generation===searchGeneration) status.textContent=providerName(used)+'暂时无法搜索，请稍后重试。';
+    return;
   }
   if(generation!==searchGeneration) return;
-  if(!data){status.textContent=errors===2?'两个音乐平台暂时都无法搜索，请稍后重试。':'没有找到歌曲，请换个关键词。';return;}
-  status.textContent=(used===preferred?'搜索结果':'首选平台没有结果或暂不可用，已使用 '+providerName(used))+' · '+providerName(used);
+  if(!data.data?.length){status.textContent=providerName(used)+'没有找到歌曲，请换个关键词。';return;}
+  status.textContent='搜索结果 · '+providerName(used);
   for(const song of data.data||[]) {
     const row=document.createElement('div');row.className='song';
     if(song.cover){const img=document.createElement('img');img.src=song.cover;img.alt='';row.appendChild(img);}
