@@ -1,10 +1,78 @@
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 from xiaomusic.platform_music import PlatformMusicService
 
 
 class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_logged_out_qq_request_does_not_reuse_saved_credentials(self):
+        service = PlatformMusicService()
+        service._load_auth = Mock(
+            return_value={"session_token": "old", "cookie": "old"}
+        )
+        service._save_auth = Mock()
+        service.login_status = AsyncMock(
+            return_value={"service_available": True, "logged_in": False}
+        )
+
+        class Response:
+            status = 200
+            headers = {"Set-Cookie": "ignored"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            async def json(self, **_):
+                return {"code": 200}
+
+        class Headers(dict):
+            def getall(self, key, default):
+                return [self[key]] if key in self else default
+
+        Response.headers = Headers(Response.headers)
+
+        class Session:
+            def __init__(self, **_):
+                self.sent = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def request(self, *args, **kwargs):
+                self.sent = kwargs["headers"]
+                return Response()
+
+        session = Session()
+        with patch(
+            "xiaomusic.platform_music.aiohttp.ClientSession", return_value=session
+        ):
+            await service._request("qq", "/user/playlist")
+        self.assertNotIn("Cookie", session.sent)
+        self.assertNotIn("X-QQ-Session", session.sent)
+        service._save_auth.assert_not_called()
+
+    async def test_qq_search_retries_anonymously_on_api_error(self):
+        service = PlatformMusicService()
+        service._request = AsyncMock(
+            side_effect=[
+                RuntimeError("502"),
+                {"items": [{"songmid": "1", "name": "晴天", "singerName": "周杰伦"}]},
+            ]
+        )
+        result = await service.search("qq", "周杰伦 晴天")
+        self.assertEqual(result["data"][0]["artist"], "周杰伦")
+        self.assertEqual(service._request.await_count, 2)
+        self.assertEqual(
+            service._request.await_args_list[0].kwargs, {"use_auth": False}
+        )
+        self.assertEqual(service._request.await_args.kwargs, {"use_auth": False})
+
     async def test_qq_search_response(self):
         service = PlatformMusicService()
         service._request = AsyncMock(

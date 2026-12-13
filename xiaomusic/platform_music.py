@@ -62,11 +62,23 @@ class PlatformMusicService:
         os.chmod(temp_path, 0o600)
         temp_path.replace(path)
 
-    async def _request(self, provider, endpoint, params=None, method="GET", body=None):
+    async def _request(
+        self, provider, endpoint, params=None, method="GET", body=None, *, use_auth=True
+    ):
         if provider not in self.PROVIDERS:
             raise ValueError("不支持的音乐平台")
         params = dict(params or {})
-        auth = self._load_auth(provider)
+        auth = self._load_auth(provider) if use_auth else {}
+        if (
+            provider == "qq"
+            and auth
+            and not endpoint.startswith("/login/")
+            and endpoint != "/logout"
+        ):
+            state = await self.login_status(provider)
+            if not state.get("service_available") or not state.get("logged_in"):
+                auth = {}
+                use_auth = False
         headers = {"Accept": "application/json"}
         if provider == "qq":
             if auth.get("session_token"):
@@ -82,7 +94,7 @@ class PlatformMusicService:
                 method, url, params=params, json=body, headers=headers
             ) as response:
                 set_cookie = response.headers.getall("Set-Cookie", [])
-                if set_cookie:
+                if set_cookie and use_auth:
                     pairs = [item.split(";", 1)[0] for item in set_cookie]
                     old = auth.get("cookie", "")
                     jar = {
@@ -101,7 +113,7 @@ class PlatformMusicService:
                         f"{provider} API HTTP {response.status}: "
                         f"{payload.get('message', payload.get('msg', '请求失败')) if isinstance(payload, dict) else '请求失败'}"
                     )
-        if isinstance(payload, dict):
+        if use_auth and isinstance(payload, dict):
             data = payload.get("data")
             if provider == "qq" and isinstance(data, dict) and data.get("token"):
                 auth["session_token"] = data["token"]
@@ -324,16 +336,20 @@ class PlatformMusicService:
         if not keyword.strip():
             return {"success": False, "error": "请输入歌曲名称"}
         if provider == "qq":
-            payload = await self._request(
-                provider,
-                "/search",
-                {
-                    "keyword": keyword,
-                    "type": "song",
-                    "page": page,
-                    "limit": min(limit, 20),
-                },
-            )
+            params = {
+                "keyword": keyword,
+                "type": "song",
+                "page": page,
+                "limit": min(limit, 20),
+            }
+            try:
+                payload = await self._request(
+                    provider, "/search", params, use_auth=False
+                )
+            except (RuntimeError, aiohttp.ClientError, asyncio.TimeoutError):
+                payload = await self._request(
+                    provider, "/search", params, use_auth=False
+                )
             data = self._data(payload)
             items = data.get("items") or data.get("list") or []
             total = data.get("total", len(items))
