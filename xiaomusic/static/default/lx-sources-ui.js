@@ -26,6 +26,9 @@ async function loadLXSources() {
     const refresh = document.getElementById('lx-refresh');
     refresh.disabled = state.refreshing;
     refresh.textContent = state.refreshing ? '更新中…' : '立即更新';
+    const testButton = document.getElementById('lx-test-all');
+    testButton.disabled = state.testing || !state.sources.some(source => source.loaded);
+    testButton.textContent = state.testing ? '测试中…' : '全部测试';
     const last = document.getElementById('lx-checked');
     const checked = state.checked_at ? new Date(state.checked_at) : null;
     last.textContent = checked && !Number.isNaN(checked.valueOf()) ? `本机上次检查：${checked.toLocaleString('zh-CN')}` : '本机检查记录尚未生成';
@@ -49,7 +52,21 @@ async function loadLXSources() {
       name.textContent = source.name;
       const sub = document.createElement('small');
       sub.textContent = (source.loaded ? '脚本已加载' : '未加载脚本') + (source.last_result ? ` · 最近取链${source.last_result}` : ' · 尚无取链记录');
-      detail.append(name, sub);
+      const test = document.createElement('small');
+      if (source.testing) {
+        test.textContent = `实测：${source.testing}`;
+      } else if (source.test?.stale) {
+        test.textContent = '脚本已更新，需要重新测试';
+      } else if (source.test?.platforms) {
+        const parts = Object.entries(source.test.platforms).map(([platform, result]) => `${platform}${result}`);
+        const results = Object.values(source.test.platforms).filter(value => value !== '不支持');
+        test.className = results.length && results.every(value => value === '成功') ? 'lx-test-ok' : results.includes('成功') ? '' : 'lx-test-failed';
+        const time = source.test.checked_at ? new Date(source.test.checked_at) : null;
+        test.textContent = `实测：${parts.join(' · ')}${time && !Number.isNaN(time.valueOf()) ? ' · ' + time.toLocaleString('zh-CN') : ''}`;
+      } else {
+        test.textContent = source.loaded ? '尚未实测' : '未加载，无法测试';
+      }
+      detail.append(name, sub, test);
       const badge = document.createElement('span');
       const upstream = ['可用', '异常', '失效'].includes(source.upstream_status) ? source.upstream_status : '未知';
       badge.className = 'lx-badge ' + (upstream === '可用' ? 'ok' : upstream === '未知' ? 'unknown' : 'warn');
@@ -63,9 +80,24 @@ async function loadLXSources() {
       row.append(detail, badge, toggle);
       list.append(row);
     }
-    if (state.refreshing) lxPoll = setTimeout(loadLXSources, 2500);
+    if (state.refreshing || state.testing) lxPoll = setTimeout(loadLXSources, 2500);
   } catch (error) {
     lxMessage(`无法获取音源状态：${error.message}`);
+  }
+}
+
+async function testAllLXSources() {
+  const button = document.getElementById('lx-test-all');
+  button.disabled = true;
+  button.textContent = '测试中…';
+  try {
+    const result = await lxRequest('/api/lx-sources/test', { method: 'POST' });
+    if (!result.started) lxMessage('测试已在进行，或没有已加载的音源。');
+    lxPoll = setTimeout(loadLXSources, 500);
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = '全部测试';
+    lxMessage(`测试启动失败：${error.message}`);
   }
 }
 

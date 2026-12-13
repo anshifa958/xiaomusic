@@ -35,6 +35,11 @@ async def refresh_lx_sources():
     return {"started": lx_sources.start_refresh()}
 
 
+@router.post("/api/lx-sources/test")
+async def test_lx_sources():
+    return {"started": lx_sources.start_test_all()}
+
+
 def _raise_api_error(exc):
     raise HTTPException(status_code=502, detail=str(exc)) from exc
 

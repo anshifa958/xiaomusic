@@ -1,6 +1,7 @@
 """Refresh and run community LX sources without giving them account credentials."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -45,6 +46,8 @@ class LXSources:
         self.last_error = None
         self._manual_task = None
         self._last_results = {}
+        self._test_task = None
+        self._testing_names = {}
 
     def settings(self):
         defaults = {"enabled": True, "auto_update": True, "disabled_sources": []}
@@ -108,8 +111,65 @@ class LXSources:
         statuses = (
             report.get("sources") if isinstance(report.get("sources"), dict) else {}
         )
-        names = sorted(set(statuses) | {n for n in active if isinstance(n, str)})
+        names = sorted(
+            n
+            for n in set(statuses) | {n for n in active if isinstance(n, str)}
+            if isinstance(n, str) and re.fullmatch(r"[a-z0-9_-]+", n)
+        )
         settings = self.settings()
+        tests = self._read_tests()
+        sources = []
+        for n in names:
+            result = tests.get(n)
+            if isinstance(result, dict):
+                try:
+                    digest = hashlib.sha256(
+                        (self.path / (n + ".js")).read_bytes()
+                    ).hexdigest()
+                    if result.get("script_sha256") != digest:
+                        result = {"stale": True}
+                except OSError:
+                    result = {"stale": True}
+            else:
+                result = None
+            sources.append(
+                {
+                    "name": n,
+                    "upstream_status": statuses.get(n, "未知"),
+                    "loaded": n in active,
+                    "enabled": n not in settings["disabled_sources"],
+                    "last_result": self._last_results.get(n),
+                    "test": result,
+                    "testing": self._testing_names.get(n),
+                }
+            )
+
+        def source_order(item):
+            tested = item.get("test") or {}
+            platforms = (
+                tested.get("platforms")
+                if isinstance(tested.get("platforms"), dict)
+                else {}
+            )
+            success = not tested.get("stale") and any(
+                v == "成功" for v in platforms.values()
+            )
+            rank = (
+                0
+                if item["loaded"] and success
+                else 1
+                if item["loaded"]
+                and item["upstream_status"] == "可用"
+                and not platforms
+                else 2
+                if item["loaded"] and item["upstream_status"] == "可用"
+                else 3
+                if item["loaded"]
+                else 4
+            )
+            return rank, item["name"]
+
+        sources.sort(key=source_order)
         return {
             "settings": settings,
             "refreshing": self.refreshing,
@@ -119,17 +179,118 @@ class LXSources:
             if settings["auto_update"]
             else None,
             "upstream_updated_at": report.get("updated_at"),
-            "sources": [
-                {
-                    "name": n,
-                    "upstream_status": statuses.get(n, "未知"),
-                    "loaded": n in active,
-                    "enabled": n not in settings["disabled_sources"],
-                    "last_result": self._last_results.get(n),
-                }
-                for n in names
-            ],
+            "testing": bool(self._test_task and not self._test_task.done()),
+            "sources": sources,
         }
+
+    def _read_tests(self):
+        try:
+            data = json.loads(
+                (self.path / "test-results.json").read_text(encoding="utf-8")
+            )
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def start_test_all(self):
+        if self._test_task and not self._test_task.done():
+            return False
+        names = [
+            s["name"]
+            for s in self.status()["sources"]
+            if s["loaded"] and re.fullmatch(r"[a-z0-9_-]+", s["name"])
+        ]
+        if not names:
+            return False
+        self._testing_names = dict.fromkeys(names, "排队中")
+        self._test_task = asyncio.create_task(self._test_all(names))
+        return True
+
+    async def _test_all(self, names):
+        sem = asyncio.Semaphore(3)
+
+        async def test_one(name):
+            async with sem:
+                self._testing_names[name] = "测试中"
+                platforms = {}
+                digest = None
+                completed = False
+                try:
+                    raw = (self.path / (name + ".js")).read_bytes()
+                    script = raw.decode("utf-8")
+                    digest = hashlib.sha256(raw).hexdigest()
+                    info = await self._worker(
+                        {"script": script, "inspect": True}, timeout=8
+                    )
+                    samples = [
+                        (
+                            "网易云",
+                            "wy",
+                            "netease",
+                            {
+                                "id": "1901371647",
+                                "title": "起风了",
+                                "artist": "买辣椒也用券",
+                                "duration": 325000,
+                            },
+                        ),
+                        (
+                            "QQ音乐",
+                            "tx",
+                            "qq",
+                            {
+                                "id": "003hKob536i6FA",
+                                "title": "起风了",
+                                "artist": "买辣椒也用券",
+                                "duration": 325,
+                            },
+                        ),
+                    ]
+                    for label, key, provider, song in samples:
+                        if key not in info.get("sources", []):
+                            platforms[label] = "不支持"
+                            continue
+                        try:
+                            result = await self._worker(
+                                {"script": script, "provider": provider, "song": song}
+                            )
+                            platforms[label] = (
+                                "成功"
+                                if result.get("url")
+                                and await self.validate_audio(result["url"])
+                                else "未成功"
+                            )
+                        except Exception:
+                            platforms[label] = "未成功"
+                    completed = True
+                except Exception:
+                    platforms = {"初始化": "未成功"}
+                    completed = True
+                finally:
+                    if digest and completed:
+                        try:
+                            self.path.mkdir(parents=True, exist_ok=True)
+                            tests = self._read_tests()
+                            tests[name] = {
+                                "script_sha256": digest,
+                                "checked_at": datetime.now(LOCAL_TZ).isoformat(),
+                                "platforms": platforms,
+                            }
+                            tmp = self.path / "test-results.tmp"
+                            tmp.write_text(
+                                json.dumps(tests, ensure_ascii=False), encoding="utf-8"
+                            )
+                            os.replace(tmp, self.path / "test-results.json")
+                        except OSError:
+                            LOG.warning(
+                                "LX source test result could not be saved: %s", name
+                            )
+                    self._testing_names.pop(name, None)
+
+        try:
+            await asyncio.gather(*(test_one(n) for n in names))
+        finally:
+            self._testing_names.clear()
 
     def start_refresh(self):
         if self.refreshing or (self._manual_task and not self._manual_task.done()):
@@ -311,11 +472,15 @@ class LXSources:
                 if response.status not in (200, 206):
                     return False
                 kind = response.headers.get("Content-Type", "").lower()
+                data = await response.content.read(256)
+                if not data or data.lstrip().lower().startswith(
+                    (b"<!doctype html", b"<html", b'{"')
+                ):
+                    return False
                 if kind.startswith("audio/") or kind.startswith(
                     ("application/octet-stream", "application/ogg")
                 ):
                     return True
-                data = await response.content.read(16)
                 return (
                     data.startswith((b"ID3", b"fLaC", b"OggS"))
                     or (len(data) >= 8 and data[4:8] == b"ftyp")

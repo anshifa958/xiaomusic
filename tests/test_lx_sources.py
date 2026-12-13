@@ -124,6 +124,50 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status["last_error"], "更新失败，请稍后重试")
             self.assertFalse(status["refreshing"])
 
+    async def test_batch_tests_all_sources_records_and_sorts_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text(json.dumps(["failed", "working"]))
+            (service.path / "report.json").write_text(
+                json.dumps({"sources": {"failed": "可用", "working": "可用"}})
+            )
+            (service.path / "failed.js").write_text("failed")
+            (service.path / "working.js").write_text("working")
+
+            async def worker(payload, timeout=22):
+                if payload.get("inspect"):
+                    return {"sources": ["wy", "tx"]}
+                if payload["script"] == "failed":
+                    raise ValueError("not available")
+                return {"url": "https://audio.example/test.mp3"}
+
+            service._worker = worker
+            service.validate_audio = AsyncMock(return_value=True)
+            self.assertTrue(service.start_test_all())
+            self.assertFalse(service.start_test_all())
+            await service._test_task
+            state = service.status()
+            self.assertEqual(
+                [x["name"] for x in state["sources"]], ["working", "failed"]
+            )
+            self.assertEqual(
+                state["sources"][0]["test"]["platforms"],
+                {"网易云": "成功", "QQ音乐": "成功"},
+            )
+            self.assertEqual(
+                state["sources"][1]["test"]["platforms"],
+                {"网易云": "未成功", "QQ音乐": "未成功"},
+            )
+            self.assertIsNotNone(state["sources"][0]["test"]["checked_at"])
+            self.assertFalse(state["testing"])
+            (service.path / "working.js").write_text("new version")
+            self.assertTrue(
+                next(s for s in service.status()["sources"] if s["name"] == "working")[
+                    "test"
+                ]["stale"]
+            )
+
     async def test_worker_initializes_and_resolves(self):
         with tempfile.TemporaryDirectory() as directory:
             service = LXSources(directory)
@@ -171,6 +215,50 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 await service.resolve("qq", {"id": "1"}),
                 "https://audio.example/second",
             )
+
+    async def test_validation_requires_readable_audio_bytes(self):
+        class Content:
+            def __init__(self, data):
+                self.data = data
+
+            async def read(self, _):
+                return self.data
+
+        class Response:
+            status = 206
+            headers = {"Content-Type": "audio/mpeg"}
+
+            def __init__(self, data):
+                self.content = Content(data)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+        class Session:
+            data = b""
+
+            def __init__(self, **_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def get(self, url, **_):
+                return Response(self.data)
+
+        service = LXSources()
+        with patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session):
+            self.assertFalse(await service.validate_audio("https://audio.example/"))
+            Session.data = b"<!doctype html>error"
+            self.assertFalse(await service.validate_audio("https://audio.example/"))
+            Session.data = b"ID3\x04\x00audio"
+            self.assertTrue(await service.validate_audio("https://audio.example/"))
 
     async def test_official_failure_falls_back_to_lx(self):
         service = PlatformMusicService()

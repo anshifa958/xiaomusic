@@ -59,9 +59,12 @@ body.index_page {
 .lx-settings label > span, .lx-source-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 3px; }
 .lx-settings strong, .lx-source-detail strong { color: #26313b; font-size: 14px; }
 .lx-settings small, .lx-source-detail small, .lx-section-header small { color: #89949b; font-size: 11px; }
+.lx-source-detail .lx-test-ok { color: #138852; }
+.lx-source-detail .lx-test-failed { color: #b3612a; }
 .index_page .lx-panel input[type="checkbox"] { appearance: auto; width: 18px; height: 18px; min-height: 0; flex: 0 0 18px; margin: 0; padding: 0; accent-color: #1eaf68; box-shadow: none; }
 .lx-section-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
 .lx-section-header > div { display: flex; flex-direction: column; gap: 4px; }
+.lx-section-header .lx-actions { display: flex; flex-direction: row; align-items: center; gap: 6px; }
 .lx-section-header button { border: 0; border-radius: 9px; background: #e8f7ee; color: #159658; padding: 8px 12px; font-weight: 600; cursor: pointer; }
 .lx-section-header button:disabled { opacity: .6; cursor: wait; }
 .lx-explanation { margin-bottom: 10px; }
