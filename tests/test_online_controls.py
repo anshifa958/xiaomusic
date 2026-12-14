@@ -64,6 +64,7 @@ methods = {
     "sync_platform_position",
     "_platform_result_ok",
     "_platform_transport",
+    "_platform_seek",
     "platform_control",
     "play_next",
     "play_prev",
@@ -402,6 +403,10 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.p.play_url.await_args.kwargs["name"], "First-Singer")
         await self.p.platform_control("d", "toggle")
         self.assertFalse(self.p.platform_playback_status("d")["playing"])
+        self.device.get_player_status.return_value = {
+            "status": 2,
+            "play_song_detail": {"position": 25000},
+        }
         await self.p.platform_control("d", "seek", position=25)
         self.assertEqual(self.p.platform_playback_status("d")["offset"], 25)
         self.mina.ubus_request.assert_awaited_once_with(
@@ -571,6 +576,48 @@ class OnlineControlTests(unittest.IsolatedAsyncioTestCase):
         await self.p.platform_control("d", "seek", position=25)
         self.assertEqual(self.p._platform_queues["d"]["elapsed"], 26)
         self.assertFalse(self.p._platform_queue_tasks["d"].done())
+
+    async def test_seek_preserves_actual_pause_for_single_and_native_queue(self):
+        for native in (False, True):
+            with self.subTest(native=native):
+                self.p.cancel_platform_queue("d")
+                await self.p.platform_play_songs("d", "netease", [self.songs[0]])
+                queue = self.p._platform_queues["d"]
+                queue["native"] = native
+                queue["playing"] = True  # stale webpage state; speaker is paused
+                self.mina.player_pause.reset_mock()
+                self.device.get_player_status.side_effect = [
+                    {"status": 2, "play_song_detail": {"position": 10000}},
+                    {"status": 2, "play_song_detail": {"position": 25000}},
+                ]
+                with patch("asyncio.sleep", new=AsyncMock()):
+                    await self.p.platform_control("d", "seek", position=25)
+                self.assertFalse(queue["playing"])
+                self.assertEqual(queue["elapsed"], 25)
+                self.mina.player_pause.assert_awaited_once_with("speaker")
+                self.device.get_player_status.side_effect = None
+
+    async def test_seek_does_not_pause_a_playing_speaker(self):
+        await self.p.platform_play_songs("d", "netease", [self.songs[0]])
+        self.p._platform_queues["d"]["playing"] = False  # app changed the speaker
+        self.device.get_player_status.return_value = {
+            "status": 1,
+            "play_song_detail": {"position": 25000},
+        }
+        self.mina.player_pause.reset_mock()
+        with patch("asyncio.sleep", new=AsyncMock()):
+            await self.p.platform_control("d", "seek", position=25)
+        self.assertTrue(self.p._platform_queues["d"]["playing"])
+        self.mina.player_pause.assert_not_awaited()
+
+    async def test_failed_seek_still_pauses_a_previously_paused_speaker(self):
+        await self.p.platform_play_songs("d", "netease", [self.songs[0]])
+        self.device.get_player_status.return_value = {"status": 2}
+        self.mina.ubus_request.return_value = {"code": 0, "data": {"code": 12}}
+        with self.assertRaisesRegex(RuntimeError, "未接受"):
+            await self.p.platform_control("d", "seek", position=25)
+        self.mina.player_pause.assert_awaited_once_with("speaker")
+        self.assertFalse(self.p._platform_queues["d"]["playing"])
 
     async def test_native_single_repeat_does_not_advance_duplicate_identity(self):
         del self.p._platform_start_native_queue

@@ -1072,6 +1072,92 @@ class XiaoMusic:
         if not all(self._platform_result_ok(r) for r in results):
             raise RuntimeError("音箱没有确认播放控制命令")
 
+    async def _platform_seek(self, did, queue, position):
+        if queue.get("stopped") or not queue.get("current"):
+            raise ValueError("请先播放在线歌曲")
+        try:
+            target = float(position)
+        except (TypeError, ValueError):
+            raise ValueError("播放位置无效") from None
+        if not math.isfinite(target) or not 0 <= target <= queue.get("duration", 0):
+            raise ValueError("播放位置超出歌曲范围")
+
+        device = self.device_manager.devices[did]
+        ids = self.device_manager.get_group_device_id_list(device.group_name)
+        if not ids:
+            raise RuntimeError("没有可控制的音箱")
+        before = await device.get_player_status()
+        was_playing = (
+            before["status"] == 1
+            if before.get("status") in (1, 2)
+            else bool(queue.get("playing"))
+        )
+        queue["playing"] = was_playing
+        old_task = None
+        if not queue.get("native"):
+            old_task = self._platform_queue_tasks.pop(did, None)
+            if old_task:
+                old_task.cancel()
+        try:
+            try:
+                results = await asyncio.gather(
+                    *(
+                        device.auth_manager.mina_service.ubus_request(
+                            device_id,
+                            "player_set_positon",
+                            "mediaplayer",
+                            {"position": round(target * 1000), "media": "app_ios"},
+                        )
+                        for device_id in ids
+                    ),
+                    return_exceptions=True,
+                )
+                if not all(self._platform_result_ok(r) for r in results):
+                    raise RuntimeError("音箱未接受进度跳转")
+            finally:
+                # Some speakers resume on seek even if they were paused.
+                if not was_playing and self._platform_queues.get(did) is queue:
+                    await self._platform_transport(did, "pause")
+
+            await asyncio.sleep(1)
+            if self._platform_queues.get(did) is not queue:
+                raise RuntimeError("当前歌曲已切换，请重试")
+            status = await device.get_player_status()
+            if not was_playing and status.get("status") != 2:
+                await self._platform_transport(did, "pause")
+                await asyncio.sleep(0.5)
+                status = await device.get_player_status()
+                if status.get("status") != 2:
+                    raise RuntimeError("无法确认音箱保持暂停")
+            if was_playing and status.get("status") == 2:
+                await self._platform_transport(did, "play")
+            detail = status.get("play_song_detail") or {}
+            actual = detail.get("position") if isinstance(detail, dict) else None
+            if not isinstance(actual, (int, float)) or abs(actual / 1000 - target) > 8:
+                raise RuntimeError("无法确认音箱已跳转到指定位置")
+            queue.update(
+                elapsed=actual / 1000,
+                started=time.monotonic(),
+                last_sync=time.monotonic(),
+                playing=was_playing,
+            )
+        finally:
+            if (
+                not queue.get("native")
+                and was_playing
+                and self._platform_queues.get(did) is queue
+                and not queue.get("stopped")
+            ):
+                remaining = max(
+                    0,
+                    queue.get("duration", 0)
+                    - self.platform_playback_status(did)["offset"]
+                    - 0.5,
+                )
+                self._platform_queue_tasks[did] = asyncio.create_task(
+                    self._platform_queue_wait(did, remaining)
+                )
+
     async def platform_control(self, did, action, mode=None, position=None):
         queue = self._platform_queues.get(did)
         if not queue and action == "mode":
@@ -1106,55 +1192,12 @@ class XiaoMusic:
                 queue["transitioning"] = False
                 queue.pop("transition_action", None)
         elif action == "seek":
-            if queue.get("stopped") or not queue.get("current"):
-                raise ValueError("请先播放在线歌曲")
+            queue.update(transitioning=True, transition_action="seek")
             try:
-                target = float(position)
-            except (TypeError, ValueError):
-                raise ValueError("播放位置无效") from None
-            if (
-                not math.isfinite(target)
-                or target < 0
-                or target > queue.get("duration", 0)
-            ):
-                raise ValueError("播放位置超出歌曲范围")
-            device = self.device_manager.devices[did]
-            ids = self.device_manager.get_group_device_id_list(device.group_name)
-            if not ids:
-                raise RuntimeError("没有可控制的音箱")
-            mina = device.auth_manager.mina_service
-            results = await asyncio.gather(
-                *(
-                    mina.ubus_request(
-                        device_id,
-                        "player_set_positon",
-                        "mediaplayer",
-                        {"position": round(target * 1000), "media": "app_ios"},
-                    )
-                    for device_id in ids
-                ),
-                return_exceptions=True,
-            )
-            if not all(self._platform_result_ok(r) for r in results):
-                raise RuntimeError("音箱未接受进度跳转")
-            await asyncio.sleep(1)
-            status = await device.get_player_status()
-            detail = status.get("play_song_detail") or {}
-            actual = detail.get("position") if isinstance(detail, dict) else None
-            if not isinstance(actual, (int, float)) or abs(actual / 1000 - target) > 8:
-                raise RuntimeError("无法确认音箱已跳转到指定位置")
-            queue.update(
-                elapsed=target, started=time.monotonic(), last_sync=time.monotonic()
-            )
-            task = self._platform_queue_tasks.pop(did, None)
-            if task:
-                task.cancel()
-            if queue.get("playing"):
-                self._platform_queue_tasks[did] = asyncio.create_task(
-                    self._platform_queue_wait(
-                        did, max(0, queue["duration"] - target - 0.5)
-                    )
-                )
+                await self._platform_seek(did, queue, position)
+            finally:
+                queue["transitioning"] = False
+                queue.pop("transition_action", None)
         elif action == "toggle":
             if queue.get("playing"):
                 await self._platform_transport(did, "pause")
@@ -1219,30 +1262,7 @@ class XiaoMusic:
             self._platform_remember_mode(did, mode)
             queue["last_sync"] = time.monotonic()
         elif action == "seek":
-            try:
-                target = float(position)
-            except (TypeError, ValueError):
-                raise ValueError("播放位置无效") from None
-            if (
-                queue.get("stopped")
-                or not math.isfinite(target)
-                or not 0 <= target <= queue.get("duration", 0)
-            ):
-                raise ValueError("播放位置超出歌曲范围")
-            await send(
-                "player_set_positon",
-                {"position": round(target * 1000), "media": "app_ios"},
-            )
-            await asyncio.sleep(1)
-            status = await device.get_player_status()
-            actual = (status.get("play_song_detail") or {}).get("position")
-            if not isinstance(actual, (int, float)) or abs(actual / 1000 - target) > 8:
-                raise RuntimeError("无法确认音箱已跳转到指定位置")
-            queue.update(
-                elapsed=actual / 1000,
-                started=time.monotonic(),
-                last_sync=time.monotonic(),
-            )
+            await self._platform_seek(did, queue, position)
         elif action == "toggle":
             if queue.get("playing"):
                 await self._platform_transport(did, "pause")
