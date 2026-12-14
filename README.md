@@ -93,6 +93,17 @@ docker compose ps
 docker compose logs --tail=100 xiaomusic
 ```
 
+如果 GHCR 拉取失败，可以尝试镜像站。镜像站可能不可用或缓存旧版本；部署前应核对镜像摘要或预期版本。**只有镜像站拉取成功后**，再执行下面的标记和启动命令：
+
+```bash
+docker pull ghcr.nju.edu.cn/anshifa958/xiaomusic:latest
+docker tag ghcr.nju.edu.cn/anshifa958/xiaomusic:latest ghcr.io/anshifa958/xiaomusic:latest
+docker compose up -d --no-deps xiaomusic
+docker compose ps
+```
+
+Compose 仍使用 `ghcr.io/anshifa958/xiaomusic:latest`；备用镜像可能会暂时落后于原站。不要在标记镜像后再执行 `docker compose pull`，否则会重新访问 GHCR。
+
 如果当前账号没有 Docker 权限，可在相应命令前加 `sudo`。浏览器访问 `http://<服务器局域网地址>:58090/`，例如 `http://192.168.1.10:58090/`，地址请替换为自己的服务器 IP。
 
 ### 5. 登录与配置音箱

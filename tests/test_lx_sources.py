@@ -97,6 +97,118 @@ class LXSourcesTests(unittest.IsolatedAsyncioTestCase):
                 "失效",
             )
 
+    async def test_refresh_uses_accelerators_for_health_and_invalid_script(self):
+        calls = []
+
+        class Content:
+            def __init__(self, url):
+                self.url = url
+
+            async def iter_chunked(self, size):
+                yield (
+                    SCRIPT.encode()
+                    if self.url.startswith("https://gh-proxy.org/")
+                    else b"bad script"
+                )
+
+        class Response:
+            def __init__(self, url):
+                self.url = url
+                self.content = Content(url)
+
+            async def __aenter__(self):
+                if "health-status/" in self.url and self.url.startswith(
+                    "https://raw.githubusercontent.com/"
+                ):
+                    raise OSError("origin offline")
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def raise_for_status(self):
+                pass
+
+            async def json(self, **_):
+                if self.url.startswith("https://gh-proxy.org/"):
+                    return {"invalid": "report"}
+                return {"sources": {"new": "可用"}}
+
+        class Session:
+            def __init__(self, **_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def get(self, url):
+                calls.append(url)
+                return Response(url)
+
+        async def inspect(payload, **_):
+            if payload["script"] == "bad script":
+                raise ValueError("invalid script")
+            return {"sources": ["wy"]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service._worker = AsyncMock(side_effect=inspect)
+            with patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session):
+                await service._refresh()
+            self.assertEqual((service.path / "new.js").read_text(), SCRIPT)
+            self.assertEqual(
+                json.loads((service.path / "active.json").read_text()), ["new"]
+            )
+            self.assertTrue(
+                any(
+                    u.startswith("https://ghproxy.net/") and "health-status/" in u
+                    for u in calls
+                )
+            )
+            self.assertTrue(
+                any(
+                    u.startswith("https://gh-proxy.org/") and "/main/new/" in u
+                    for u in calls
+                )
+            )
+
+    async def test_all_accelerators_failing_preserves_existing_state(self):
+        class Response:
+            async def __aenter__(self):
+                raise OSError("offline")
+
+            async def __aexit__(self, *_):
+                pass
+
+        class Session:
+            def __init__(self, **_):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            def get(self, url):
+                return Response()
+
+        with tempfile.TemporaryDirectory() as directory:
+            service = LXSources(directory)
+            service.path.mkdir()
+            (service.path / "active.json").write_text('["old"]')
+            (service.path / "old.js").write_text("old")
+            with patch("xiaomusic.lx_sources.aiohttp.ClientSession", Session):
+                with self.assertRaises(RuntimeError):
+                    await service.refresh()
+            self.assertEqual(
+                json.loads((service.path / "active.json").read_text()), ["old"]
+            )
+            self.assertEqual((service.path / "old.js").read_text(), "old")
+
     async def test_source_settings_persist_and_affect_resolution(self):
         with tempfile.TemporaryDirectory() as directory:
             service = LXSources(directory)
