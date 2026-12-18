@@ -76,14 +76,22 @@ class PlatformLoginRenewalTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_qq_background_task_resolves_saved_session(self):
-        self.service._save_auth("qq", {"session_token": "existing-session"})
-        self.service.login_status = AsyncMock(return_value={"service_available": True})
-        with patch(
-            "xiaomusic.platform_music.asyncio.sleep", side_effect=asyncio.CancelledError
+        for auth in (
+            {"session_token": "existing-session"},
+            {"cookie": "qqmusic_session=existing-session"},
         ):
-            with self.assertRaises(asyncio.CancelledError):
-                await self.service._keep_login_current("qq", 3600)
-        self.service.login_status.assert_awaited_once_with("qq")
+            with self.subTest(auth=auth):
+                self.service._save_auth("qq", auth)
+                self.service.login_status = AsyncMock(
+                    return_value={"service_available": True}
+                )
+                with patch(
+                    "xiaomusic.platform_music.asyncio.sleep",
+                    side_effect=asyncio.CancelledError,
+                ):
+                    with self.assertRaises(asyncio.CancelledError):
+                        await self.service._keep_login_current("qq", 3600)
+                self.service.login_status.assert_awaited_once_with("qq")
 
 
 class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):

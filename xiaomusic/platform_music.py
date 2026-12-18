@@ -109,14 +109,17 @@ class PlatformMusicService:
             delay = interval
             try:
                 auth = self._load_auth(provider)
-                if provider == "qq" and auth.get("session_token"):
+                cookies = self._cookie_pairs(auth.get("cookie", ""))
+                if provider == "qq" and (
+                    auth.get("session_token") or cookies.get("qqmusic_session")
+                ):
                     # Resolving the stored QQ session refreshes eligible credentials near expiry.
                     status = await self.login_status(provider)
                     if not status["service_available"]:
                         delay = 15 * 60
                         LOG.warning("QQ 音乐登录状态检查失败，稍后重试")
                 elif provider == "netease":
-                    token = self._cookie_pairs(auth.get("cookie", "")).get("MUSIC_U")
+                    token = cookies.get("MUSIC_U")
                     if token and token != expired_netease_token:
                         code = await self._renew_netease_login(auth)
                         if code == 301:
