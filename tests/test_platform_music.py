@@ -1,7 +1,89 @@
+import asyncio
+import tempfile
 import unittest
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, Mock, patch
 
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
 from xiaomusic.platform_music import PlatformMusicService
+
+
+class PlatformLoginRenewalTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.context = ExitStack()
+        self.addCleanup(self.context.close)
+        auth_dir = self.context.enter_context(tempfile.TemporaryDirectory())
+        self.context.enter_context(
+            patch.dict("os.environ", {"XIAOMUSIC_CONF_PATH": auth_dir})
+        )
+        self.service = PlatformMusicService()
+        self.auth = {"cookie": "MUSIC_U=old; __csrf=csrf"}
+        self.service._save_auth("netease", self.auth)
+
+    async def serve_refresh(self, refresh):
+        app = web.Application()
+        app.router.add_post("/login/refresh", refresh)
+        server = TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        self.context.enter_context(
+            patch.dict(
+                "os.environ", {"XIAOMUSIC_NETEASE_API_URL": str(server.make_url("/"))}
+            )
+        )
+
+    async def test_netease_refresh_sends_cookie_in_header_and_saves_new_token(self):
+        received = {}
+
+        async def refresh(request):
+            received.update(
+                cookie=request.headers.get("Cookie"), query=dict(request.query)
+            )
+            return web.json_response(
+                {"code": 200}, headers={"Set-Cookie": "MUSIC_U=fresh; Path=/"}
+            )
+
+        await self.serve_refresh(refresh)
+        self.assertEqual(await self.service._renew_netease_login(self.auth), 200)
+        self.assertEqual(received, {"cookie": self.auth["cookie"], "query": {}})
+        self.assertEqual(
+            self.service._load_auth("netease"), {"cookie": "MUSIC_U=fresh; __csrf=csrf"}
+        )
+
+    async def test_netease_refresh_retains_cookie_after_upstream_rejection(self):
+        async def refresh(_request):
+            return web.json_response(
+                {"code": 301}, headers={"Set-Cookie": "MUSIC_U=; Path=/"}
+            )
+
+        await self.serve_refresh(refresh)
+        self.assertEqual(await self.service._renew_netease_login(self.auth), 301)
+        self.assertEqual(self.service._load_auth("netease"), self.auth)
+
+    async def test_netease_refresh_cannot_overwrite_a_new_scan(self):
+        async def refresh(_request):
+            self.service._save_auth("netease", {"cookie": "MUSIC_U=other"})
+            return web.json_response(
+                {"code": 200}, headers={"Set-Cookie": "MUSIC_U=fresh; Path=/"}
+            )
+
+        await self.serve_refresh(refresh)
+        await self.service._renew_netease_login(self.auth)
+        self.assertEqual(
+            self.service._load_auth("netease"), {"cookie": "MUSIC_U=other"}
+        )
+
+    async def test_qq_background_task_resolves_saved_session(self):
+        self.service._save_auth("qq", {"session_token": "existing-session"})
+        self.service.login_status = AsyncMock(return_value={"service_available": True})
+        with patch(
+            "xiaomusic.platform_music.asyncio.sleep", side_effect=asyncio.CancelledError
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.service._keep_login_current("qq", 3600)
+        self.service.login_status.assert_awaited_once_with("qq")
 
 
 class PlatformMusicServiceTests(unittest.IsolatedAsyncioTestCase):

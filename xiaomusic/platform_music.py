@@ -8,6 +8,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import os
 import re
 import time
@@ -19,6 +20,8 @@ import aiohttp
 import qrcode
 
 from xiaomusic.music_matching import artists_match, is_known_preview_url
+
+LOG = logging.getLogger(__name__)
 
 
 class PlatformMusicService:
@@ -62,6 +65,77 @@ class PlatformMusicService:
         os.chmod(temp_path, 0o600)
         temp_path.replace(path)
 
+    @staticmethod
+    def _cookie_pairs(cookie):
+        pairs = (part.strip().partition("=") for part in cookie.split(";"))
+        return {key: value for key, separator, value in pairs if key and separator}
+
+    def _response_cookies(self, headers):
+        pairs = (item.split(";", 1)[0] for item in headers.getall("Set-Cookie", []))
+        return self._cookie_pairs("; ".join(pairs))
+
+    def _merge_cookies(self, cookie, updates):
+        return "; ".join(
+            f"{key}={value}"
+            for key, value in (self._cookie_pairs(cookie) | updates).items()
+        )
+
+    def _save_auth_if_current(self, provider, original, updated):
+        if updated != original and self._load_auth(provider) == original:
+            self._save_auth(provider, updated)
+
+    async def _renew_netease_login(self, auth):
+        url = urljoin(self._base_url("netease"), "login/refresh")
+        # The sidecar logs request URLs. Keep the login cookie in the header.
+        headers = {"Cookie": auth["cookie"], "X-Apicache-Bypass": "1"}
+        async with aiohttp.ClientSession(timeout=self._timeout) as session:
+            async with session.post(url, headers=headers) as response:
+                payload = await response.json(content_type=None)
+                if payload.get("code") == 301:
+                    return 301
+                if response.status != 200 or payload.get("code") != 200:
+                    return None
+                updates = self._response_cookies(response.headers)
+
+        if not updates.get("MUSIC_U"):
+            return None
+        updated = {**auth, "cookie": self._merge_cookies(auth["cookie"], updates)}
+        self._save_auth_if_current("netease", auth, updated)
+        return 200
+
+    async def _keep_login_current(self, provider, interval):
+        expired_netease_token = None
+        while True:
+            delay = interval
+            try:
+                auth = self._load_auth(provider)
+                if provider == "qq" and auth.get("session_token"):
+                    # Resolving the stored QQ session refreshes eligible credentials near expiry.
+                    status = await self.login_status(provider)
+                    if not status["service_available"]:
+                        delay = 15 * 60
+                        LOG.warning("QQ 音乐登录状态检查失败，稍后重试")
+                elif provider == "netease":
+                    token = self._cookie_pairs(auth.get("cookie", "")).get("MUSIC_U")
+                    if token and token != expired_netease_token:
+                        code = await self._renew_netease_login(auth)
+                        if code == 301:
+                            expired_netease_token = token
+                            LOG.warning("网易云音乐登录已失效，请在首页重新扫码")
+                        elif code != 200:
+                            delay = 60 * 60
+                            LOG.warning("网易云音乐续期未返回有效凭证，稍后重试")
+            except Exception as exc:
+                delay = 15 * 60
+                LOG.warning("%s 登录续期失败，将重试：%s", provider, type(exc).__name__)
+            await asyncio.sleep(delay)
+
+    async def keep_logins_current(self):
+        await asyncio.gather(
+            self._keep_login_current("qq", 60 * 60),
+            self._keep_login_current("netease", 6 * 60 * 60),
+        )
+
     async def _request(
         self,
         provider,
@@ -88,6 +162,9 @@ class PlatformMusicService:
             if not state.get("service_available") or not state.get("logged_in"):
                 auth = {}
                 use_auth = False
+            else:
+                auth = self._load_auth(provider)
+                use_auth = bool(auth)
         headers = {"Accept": "application/json"}
         if provider == "qq":
             if auth.get("session_token"):
@@ -102,34 +179,28 @@ class PlatformMusicService:
             async with session.request(
                 method, url, params=params, json=body, headers=headers
             ) as response:
-                set_cookie = response.headers.getall("Set-Cookie", [])
-                if set_cookie and use_auth:
-                    pairs = [item.split(";", 1)[0] for item in set_cookie]
-                    old = auth.get("cookie", "")
-                    jar = {
-                        part.split("=", 1)[0]: part
-                        for part in old.split(";")
-                        if "=" in part
-                    }
-                    for part in pairs:
-                        if "=" in part:
-                            jar[part.split("=", 1)[0]] = part
-                    auth["cookie"] = "; ".join(jar.values())
-                    self._save_auth(provider, auth)
+                updates = self._response_cookies(response.headers)
                 payload = await response.json(content_type=None)
                 if response.status >= 400:
                     raise RuntimeError(
                         f"{provider} API HTTP {response.status}: "
                         f"{payload.get('message', payload.get('msg', '请求失败')) if isinstance(payload, dict) else '请求失败'}"
                     )
-        if use_auth and isinstance(payload, dict):
-            data = payload.get("data")
+        if use_auth:
+            updated = auth.copy()
+            if updates:
+                updated["cookie"] = self._merge_cookies(auth.get("cookie", ""), updates)
+
+            data = payload.get("data") if isinstance(payload, dict) else None
             if provider == "qq" and isinstance(data, dict) and data.get("token"):
-                auth["session_token"] = data["token"]
-                self._save_auth(provider, auth)
-            if provider == "netease" and payload.get("cookie"):
-                auth["cookie"] = payload["cookie"]
-                self._save_auth(provider, auth)
+                updated["session_token"] = data["token"]
+            if (
+                provider == "netease"
+                and isinstance(payload, dict)
+                and payload.get("cookie")
+            ):
+                updated["cookie"] = payload["cookie"]
+            self._save_auth_if_current(provider, auth, updated)
         return payload
 
     @staticmethod

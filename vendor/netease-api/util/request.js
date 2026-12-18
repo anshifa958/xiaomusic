@@ -265,6 +265,12 @@ const createRequest = async (uri, data, options) => {
     const csrfToken = cookie['__csrf'] || ''
 
     const answer = { status: 500, body: {}, cookie: [] }
+    const logError = () => {
+      const details = uri === '/api/login/token/refresh'
+        ? { status: answer.status }
+        : answer
+      console.log('[ERR]', details)
+    }
 
     data.e_r = toBoolean(
       options.e_r !== undefined
@@ -606,14 +612,14 @@ const createRequest = async (uri, data, options) => {
         if (answer.status === 200) {
           resolve(answer)
         } else {
-          console.log('[ERR]', answer)
+          logError()
           reject(answer)
         }
       })
       .catch((err) => {
         answer.status = 502
         answer.body = { code: 502, msg: err.message || err }
-        console.log('[ERR]', answer)
+        logError()
         reject(answer)
       })
   })
