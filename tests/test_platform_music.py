@@ -22,9 +22,11 @@ class PlatformLoginRenewalTests(unittest.IsolatedAsyncioTestCase):
         self.auth = {"cookie": "MUSIC_U=old; __csrf=csrf"}
         self.service._save_auth("netease", self.auth)
 
-    async def serve_refresh(self, refresh):
+    async def serve_refresh(self, refresh, status=None):
         app = web.Application()
         app.router.add_post("/login/refresh", refresh)
+        if status is not None:
+            app.router.add_get("/login/status", status)
         server = TestServer(app)
         await server.start_server()
         self.addAsyncCleanup(server.close)
@@ -61,6 +63,50 @@ class PlatformLoginRenewalTests(unittest.IsolatedAsyncioTestCase):
         await self.serve_refresh(refresh)
         self.assertEqual(await self.service._renew_netease_login(self.auth), 301)
         self.assertEqual(self.service._load_auth("netease"), self.auth)
+
+    async def test_netease_accepted_refresh_checks_and_keeps_the_current_cookie(self):
+        received = {}
+
+        async def refresh(_request):
+            return web.json_response(
+                {"code": 200, "bizCode": 201},
+                headers={"Set-Cookie": "NMTID=other; Path=/"},
+            )
+
+        async def status(request):
+            received.update(
+                cookie=request.headers.get("Cookie"),
+                bypass=request.headers.get("X-Apicache-Bypass"),
+                query=dict(request.query),
+            )
+            return web.json_response({"data": {"profile": {"userId": 1}}})
+
+        await self.serve_refresh(refresh, status)
+        self.assertEqual(await self.service._renew_netease_login(self.auth), 201)
+        self.assertEqual(
+            received, {"cookie": self.auth["cookie"], "bypass": "1", "query": {}}
+        )
+        self.assertEqual(self.service._load_auth("netease"), self.auth)
+
+    async def test_netease_accepted_refresh_without_a_valid_login_is_unconfirmed(self):
+        async def refresh(_request):
+            return web.json_response({"code": 200, "bizCode": "201"})
+
+        async def status(_request):
+            return web.json_response({"data": {"account": None, "profile": None}})
+
+        await self.serve_refresh(refresh, status)
+        self.assertIsNone(await self.service._renew_netease_login(self.auth))
+        self.assertEqual(self.service._load_auth("netease"), self.auth)
+
+    async def test_netease_confirmed_session_uses_normal_refresh_interval(self):
+        self.service._renew_netease_login = AsyncMock(return_value=201)
+        with patch(
+            "xiaomusic.platform_music.asyncio.sleep", side_effect=asyncio.CancelledError
+        ) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await self.service._keep_login_current("netease", 6 * 3600)
+        sleep.assert_awaited_once_with(6 * 3600)
 
     async def test_netease_refresh_cannot_overwrite_a_new_scan(self):
         async def refresh(_request):

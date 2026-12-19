@@ -85,11 +85,13 @@ class PlatformMusicService:
             self._save_auth(provider, updated)
 
     async def _renew_netease_login(self, auth):
-        url = urljoin(self._base_url("netease"), "login/refresh")
+        base_url = self._base_url("netease")
         # The sidecar logs request URLs. Keep the login cookie in the header.
         headers = {"Cookie": auth["cookie"], "X-Apicache-Bypass": "1"}
         async with aiohttp.ClientSession(timeout=self._timeout) as session:
-            async with session.post(url, headers=headers) as response:
+            async with session.post(
+                urljoin(base_url, "login/refresh"), headers=headers
+            ) as response:
                 payload = await response.json(content_type=None)
                 if payload.get("code") == 301:
                     return 301
@@ -97,11 +99,26 @@ class PlatformMusicService:
                     return None
                 updates = self._response_cookies(response.headers)
 
-        if not updates.get("MUSIC_U"):
-            return None
-        updated = {**auth, "cookie": self._merge_cookies(auth["cookie"], updates)}
-        self._save_auth_if_current("netease", auth, updated)
-        return 200
+            if updates.get("MUSIC_U"):
+                updated = {
+                    **auth,
+                    "cookie": self._merge_cookies(auth["cookie"], updates),
+                }
+                self._save_auth_if_current("netease", auth, updated)
+                return 200
+
+            if payload.get("bizCode") in (201, "201"):
+                # The refresh was accepted without replacing MUSIC_U. Verify the
+                # same cookie against the account endpoint before keeping it.
+                async with session.get(
+                    urljoin(base_url, "login/status"), headers=headers
+                ) as response:
+                    data = self._data(await response.json(content_type=None))
+                    if response.status == 200 and (
+                        data.get("account") or data.get("profile")
+                    ):
+                        return 201
+        return None
 
     async def _keep_login_current(self, provider, interval):
         expired_netease_token = None
@@ -125,9 +142,11 @@ class PlatformMusicService:
                         if code == 301:
                             expired_netease_token = token
                             LOG.warning("网易云音乐登录已失效，请在首页重新扫码")
+                        elif code == 201:
+                            LOG.info("网易云音乐接受刷新，继续使用已验证的原凭证")
                         elif code != 200:
                             delay = 60 * 60
-                            LOG.warning("网易云音乐续期未返回有效凭证，稍后重试")
+                            LOG.warning("网易云音乐续期结果未确认，稍后重试")
             except Exception as exc:
                 delay = 15 * 60
                 LOG.warning("%s 登录续期失败，将重试：%s", provider, type(exc).__name__)
